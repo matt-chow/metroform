@@ -73,7 +73,13 @@ npm test
 npm run build      # outputs to dist/
 ```
 
-## Deploying to Cloudflare Pages
+## Deploying
+
+### Vercel
+
+Live at https://metroform-ten.vercel.app. `vercel.json` sets the Vite build, the `dist` output and immutable caching for `/assets/*`. Deploy with `npx vercel deploy --prod`.
+
+### Cloudflare Pages
 
 The build is a static site, so no server or functions are needed.
 
