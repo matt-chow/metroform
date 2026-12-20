@@ -1,0 +1,234 @@
+import type { Pt } from './geometry';
+import type { RngState } from './rng';
+
+export const MAP_SIZE = 128;
+export const REGION_SIZE = 32;
+export const REGIONS_PER_SIDE = MAP_SIZE / REGION_SIZE;
+
+/** Zone / building type ids. Index 0 means "none". */
+export const Z = { NONE: 0, RES: 1, COM: 2, OFF: 3, IND: 4, UNI: 5, ENT: 6 } as const;
+export type ZoneId = (typeof Z)[keyof typeof Z];
+export const ZONE_NAMES = ['None', 'Residential', 'Commercial', 'Office', 'Industrial', 'University', 'Entertainment'];
+
+export const T = { LAND: 0, WATER: 1, PARK: 2 } as const;
+
+export type GameMode = 'organic' | 'sandbox' | 'zen';
+
+export interface City {
+  name: string;
+  w: number;
+  h: number;
+  terrain: Uint8Array;
+  zone: Uint8Array;
+  district: Uint8Array; // index into districts
+  btype: Uint8Array; // building type (ZoneId), 0 = empty lot
+  floors: Uint8Array; // current floor count
+  variant: Uint8Array; // architectural variant seed 0-255
+  built: Uint16Array; // day the current building was (re)built
+  regionUnlocked: boolean[];
+  districts: District[];
+}
+
+export interface District { name: string; x: number; y: number; zone: ZoneId; satellite: boolean }
+
+export type TrackKind = 'surface' | 'elevated' | 'tunnel';
+export type NodeKind = 'station' | 'junction';
+
+export interface StationUpgrades {
+  platformLen: number; // 0..2 -> max cars 4/6/8
+  platforms: number; // 0..2 -> 2/4/6 platform faces
+  entrances: number; // 0..2 -> walk catchment & throughput
+  accessible: boolean;
+  interchange: number; // 0..2 -> faster transfers
+  depot: boolean;
+}
+
+export interface Station {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  kind: NodeKind;
+  level: TrackKind;
+  up: StationUpgrades;
+  closedUntil: number; // sim time (s); closed when > now
+  builtAt: number;
+}
+
+export interface Segment {
+  id: number;
+  a: number;
+  b: number;
+  waypoints: Pt[];
+  flip: boolean;
+  kind: TrackKind;
+  tier: number; // 0..2 track quality: speed limit + heavy compat
+  signal: number; // 0..2 fixed block, short block, moving block (CBTC)
+  builtAt: number;
+}
+
+export type StockId = 'light' | 'heavy' | 'express';
+
+export interface Line {
+  id: number;
+  name: string;
+  color: string;
+  livery: string; // secondary stripe colour
+  stops: number[]; // node ids in order
+  loop: boolean;
+  skip: number[]; // station ids skipped (express pattern)
+  stock: StockId;
+  headwayPeak: number; // minutes, 0 = auto (even spacing of whole fleet)
+  headwayOff: number;
+  nextDeparture: number[]; // per pattern, sim seconds
+}
+
+export interface TrainUpgrades {
+  speed: number;
+  accel: number;
+  doors: number;
+  comfort: number;
+  reliability: number;
+  efficiency: number;
+  automation: number;
+}
+export const TRAIN_UPGRADE_KEYS: (keyof TrainUpgrades)[] = ['speed', 'accel', 'doors', 'comfort', 'reliability', 'efficiency', 'automation'];
+
+export type TrainState = 'run' | 'dwell' | 'hold' | 'stored' | 'broken' | 'transfer';
+
+export interface Train {
+  id: number;
+  lineId: number;
+  pattern: number;
+  leg: number;
+  pos: number; // cells along current leg
+  v: number; // cells / s
+  state: TrainState;
+  timer: number; // dwell / hold / breakdown / transfer remaining seconds
+  cars: number;
+  up: TrainUpgrades;
+  load: Record<number, number>; // dest station id -> passengers
+  odo: number; // cells travelled since last service
+  pk?: string; // pattern key the train position refers to
+}
+
+export interface Notice { id: number; t: number; kind: 'info' | 'good' | 'warn' | 'event'; text: string; x?: number; y?: number }
+
+export interface ActiveEvent {
+  id: number;
+  kind: 'concert' | 'match' | 'conference' | 'festival' | 'closure' | 'heatwave';
+  station?: number;
+  x: number;
+  y: number;
+  start: number;
+  end: number;
+  mult: number;
+  label: string;
+}
+
+export interface DayStats {
+  day: number;
+  trips: number;
+  revenue: number;
+  costs: number;
+  funding: number;
+  balance: number;
+  population: number;
+  jobs: number;
+  avgJourney: number; // minutes
+  avgWait: number; // minutes
+  utilization: number; // 0..1 avg load factor
+  gaveUp: number;
+  coverage: number; // share of population within walk of a station
+  stations: number;
+  trackKm: number;
+  trains: number;
+}
+
+export interface Settings {
+  events: boolean;
+  breakdowns: boolean;
+  fareLevel: number; // 0.5..2 multiplier
+  snapping: boolean;
+}
+
+export interface HistoryFrame {
+  day: number;
+  network: { stations: Station[]; segments: Segment[]; lines: Line[] };
+  floors: string; // base64 of floors array
+  btype: string;
+}
+
+export interface SimState {
+  version: number;
+  seed: string;
+  mode: GameMode;
+  time: number; // sim seconds since start (day 0 06:00)
+  rng: RngState;
+  money: number;
+  debt: number;
+  city: City;
+  stations: Station[];
+  segments: Segment[];
+  lines: Line[];
+  trains: Train[];
+  nextId: number;
+  waiting: Record<number, Record<string, Record<number, number>>>; // station -> serviceKey -> dest -> count
+  unlocks: string[];
+  stats: DayStats[];
+  today: DayStats;
+  notices: Notice[];
+  events: ActiveEvent[];
+  settings: Settings;
+  changes: { t: number; label: string }[];
+  history: HistoryFrame[];
+  nameCounter: number;
+}
+
+export interface StockSpec {
+  id: StockId;
+  name: string;
+  carCap: number;
+  minCars: number;
+  maxCars: number;
+  vmax: number; // km/h
+  accel: number; // m/s^2
+  brake: number;
+  carPrice: number;
+  opCostKm: number; // per car-km
+  reliability: number; // mean km between failures
+  minTrackTier: number;
+  unlock?: string;
+}
+
+export const STOCK: Record<StockId, StockSpec> = {
+  light: { id: 'light', name: 'Light Metro', carCap: 110, minCars: 2, maxCars: 4, vmax: 70, accel: 1.2, brake: 1.3, carPrice: 0.6e6, opCostKm: 6, reliability: 900, minTrackTier: 0 },
+  heavy: { id: 'heavy', name: 'Heavy Metro', carCap: 190, minCars: 4, maxCars: 8, vmax: 85, accel: 1.0, brake: 1.1, carPrice: 1.0e6, opCostKm: 9, reliability: 1100, minTrackTier: 1, unlock: 'heavy' },
+  express: { id: 'express', name: 'Express', carCap: 140, minCars: 4, maxCars: 6, vmax: 125, accel: 0.9, brake: 1.0, carPrice: 1.5e6, opCostKm: 12, reliability: 1000, minTrackTier: 2, unlock: 'express' },
+};
+
+export const PLATFORM_CARS = [4, 6, 8];
+export const PLATFORMS = [2, 4, 6];
+export const WALK_RADIUS = [5, 6.5, 8];
+export const TRACK_SPEED = [80, 110, 140]; // km/h limit per tier
+export const SIGNAL_MARGIN = [3, 1.6, 0.6]; // cells of safety margin behind leader
+export const SIGNAL_NAMES = ['Fixed block', 'Short block', 'Moving block (CBTC)'];
+export const TRACK_NAMES = ['Standard', 'Upgraded', 'High-speed'];
+
+/** Cells are 100 m. Speeds in km/h -> cells/s. */
+export const KMH = 1 / 360;
+/** Acceleration m/s^2 -> cells/s^2 */
+export const MS2 = 1 / 100;
+
+export const DAY = 86400;
+export const TICK = 2; // sim seconds per step
+
+export const UNLOCKS: { id: string; name: string; desc: string; pop: number; riders: number }[] = [
+  { id: 'elevated', name: 'Elevated viaducts', desc: 'Build tracks and stations above the street.', pop: 0, riders: 1500 },
+  { id: 'tunnel', name: 'Tunnel boring', desc: 'Build underground tracks and stations.', pop: 60000, riders: 4000 },
+  { id: 'heavy', name: 'Heavy metro stock', desc: 'Longer, higher capacity trains.', pop: 90000, riders: 9000 },
+  { id: 'signal1', name: 'Short block signalling', desc: 'Closer headways on upgraded track.', pop: 80000, riders: 7000 },
+  { id: 'express', name: 'Express stock', desc: 'Fast trains for long distances on high-speed track.', pop: 150000, riders: 20000 },
+  { id: 'signal2', name: 'CBTC moving block', desc: 'Near-minimal headways with automation.', pop: 180000, riders: 30000 },
+  { id: 'automation', name: 'Driverless operation', desc: 'Automated trains cut staffing costs.', pop: 200000, riders: 40000 },
+];

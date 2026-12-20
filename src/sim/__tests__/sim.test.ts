@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest';
+import { Sim } from '../sim';
+import { deserialize, serialize } from '../serialize';
+import { T, MAP_SIZE } from '../types';
+import { idx } from '../worldgen';
+import { octilinear, fillet } from '../geometry';
+import { loadOf, trainLen } from '../trains';
+
+/** Find buildable land near (x, y). */
+function land(sim: Sim, x: number, y: number) {
+  for (let r = 0; r < 20; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const xx = x + dx, yy = y + dy;
+    if (sim.s.city.terrain[idx(xx, yy)] === T.LAND && !sim.s.stations.some((s) => Math.hypot(s.x - xx - 0.5, s.y - yy - 0.5) < 3)) return { x: xx + 0.5, y: yy + 0.5 };
+  }
+  throw new Error('no land');
+}
+
+function station(sim: Sim, x: number, y: number) {
+  const p = land(sim, x, y);
+  const r = sim.apply({ type: 'buildStation', x: p.x, y: p.y, level: 'surface', kind: 'station' });
+  expect(r.error).toBeUndefined();
+  return r.id!;
+}
+
+function starter(seed = 'test-seed') {
+  const sim = Sim.create({ seed, mode: 'organic' });
+  const c = MAP_SIZE / 2;
+  const ids = [station(sim, c - 14, c), station(sim, c - 5, c - 2), station(sim, c + 4, c + 1), station(sim, c + 13, c - 1)];
+  const r = sim.apply({ type: 'createLine', stops: ids, kind: 'surface' });
+  expect(r.error).toBeUndefined();
+  return { sim, ids, lineId: r.id! };
+}
+
+describe('geometry', () => {
+  it('routes octilinearly', () => {
+    const pts = octilinear([{ x: 0, y: 0 }, { x: 10, y: 4 }]);
+    for (let i = 1; i < pts.length; i++) {
+      const a = Math.atan2(pts[i].y - pts[i - 1].y, pts[i].x - pts[i - 1].x) / (Math.PI / 4);
+      expect(Math.abs(a - Math.round(a))).toBeLessThan(1e-9);
+    }
+    expect(fillet(pts).length).toBeGreaterThan(pts.length);
+  });
+});
+
+describe('world generation', () => {
+  it('is reproducible from a seed', () => {
+    const a = Sim.create({ seed: 'abc', mode: 'organic' }).s.city;
+    const b = Sim.create({ seed: 'abc', mode: 'organic' }).s.city;
+    const c = Sim.create({ seed: 'xyz', mode: 'organic' }).s.city;
+    expect(a.name).toBe(b.name);
+    expect((a.terrain.join() === b.terrain.join())).toBe(true);
+    expect((a.floors.join() === b.floors.join())).toBe(true);
+    expect((a.terrain.join() === c.terrain.join())).toBe(false);
+    expect(a.terrain.some((t) => t === T.WATER)).toBe(true);
+    expect(a.floors.some((f) => f > 0)).toBe(true);
+  });
+});
+
+describe('simulation', () => {
+  it('carries passengers and earns fares', () => {
+    const { sim } = starter();
+    sim.run(86400);
+    const day = sim.s.stats[0];
+    expect(day.trips).toBeGreaterThan(200);
+    expect(day.revenue).toBeGreaterThan(0);
+    expect(day.population).toBeGreaterThan(5000);
+  });
+
+  it('is deterministic', () => {
+    const a = starter('det').sim, b = starter('det').sim;
+    a.run(40000); b.run(40000);
+    expect(JSON.stringify(serialize(a.s).state)).toBe(JSON.stringify(serialize(b.s).state));
+  });
+
+  it('never lets trains overlap on the same track', () => {
+    const { sim, lineId } = starter('overlap');
+    sim.apply({ type: 'buyTrains', lineId, count: 5 });
+    for (let k = 0; k < 4000; k++) {
+      sim.step();
+      if (k % 10) continue;
+      const by = new Map<string, { pos: number; len: number }[]>();
+      for (const t of sim.s.trains) {
+        if (t.state === 'stored' || t.state === 'transfer') continue;
+        const leg = sim.cache.patterns.get(t.lineId)![t.pattern].legs[t.leg];
+        const key = `${leg.seg}:${leg.dir}`;
+        if (!by.has(key)) by.set(key, []);
+        by.get(key)!.push({ pos: t.pos, len: trainLen(t) });
+      }
+      for (const list of by.values()) {
+        list.sort((p, q) => p.pos - q.pos);
+        for (let i = 1; i < list.length; i++) expect(list[i].pos - list[i].len).toBeGreaterThanOrEqual(list[i - 1].pos - 1e-6);
+      }
+    }
+  });
+
+  it('respects train capacity', () => {
+    const { sim } = starter('cap');
+    sim.run(3 * 3600);
+    for (const t of sim.s.trains) expect(loadOf(t)).toBeLessThanOrEqual(t.cars * 110 + 1e-6);
+  });
+
+  it('round-trips through save files', () => {
+    const { sim } = starter('save');
+    sim.run(20000);
+    const file = JSON.parse(JSON.stringify(serialize(sim.s)));
+    const loaded = new Sim(deserialize(file));
+    loaded.run(5000);
+    sim.run(5000);
+    expect(loaded.s.today.trips).toBeCloseTo(sim.s.today.trips, 5);
+    expect(() => deserialize({ format: 'nope' })).toThrow();
+  });
+
+  it('supports undo and redo with refunds', () => {
+    const { sim } = starter('undo');
+    const money = sim.s.money;
+    const p = land(sim, 50, 50);
+    sim.apply({ type: 'buildStation', x: p.x, y: p.y, level: 'surface', kind: 'station' });
+    expect(sim.s.money).toBeLessThan(money);
+    expect(sim.undo()).toBe('Build station');
+    expect(sim.s.money).toBe(money);
+    expect(sim.s.stations.length).toBe(4);
+    sim.redo();
+    expect(sim.s.stations.length).toBe(5);
+  });
+
+  it('rejects unaffordable or invalid builds atomically', () => {
+    const { sim, ids } = starter('invalid');
+    const before = JSON.stringify(sim.s.lines);
+    expect(sim.apply({ type: 'createLine', stops: [ids[0], ids[0]], kind: 'surface' }).ok).toBe(false);
+    expect(sim.apply({ type: 'setLineStock', id: sim.s.lines[0].id, stock: 'heavy' }).ok).toBe(false); // locked
+    sim.s.money = 0;
+    expect(sim.apply({ type: 'buyTrains', lineId: sim.s.lines[0].id, count: 1 }).ok).toBe(false);
+    expect(JSON.stringify(sim.s.lines)).toBe(before);
+  });
+
+  it('repairs lines when a station is demolished', () => {
+    const { sim, ids, lineId } = starter('demolish');
+    sim.apply({ type: 'demolishStation', id: ids[1] });
+    const line = sim.s.lines.find((l) => l.id === lineId)!;
+    expect(line.stops).toEqual([ids[2], ids[3]]);
+    sim.run(3600);
+  });
+
+  it('runs express patterns and loops', () => {
+    const { sim, ids, lineId } = starter('loop');
+    expect(sim.apply({ type: 'editLine', id: lineId, patch: { skip: [ids[1]] } }).ok).toBe(true);
+    const r = sim.apply({ type: 'createLine', stops: [ids[0], ids[1], ids[2]], kind: 'surface', loop: true });
+    expect(r.error).toBeUndefined();
+    expect(sim.cache.patterns.get(r.id!)!.length).toBe(2);
+    sim.run(6 * 3600);
+    expect(sim.s.today.trips).toBeGreaterThan(0);
+  });
+
+  it('recovers from bankruptcy', () => {
+    const { sim } = starter('broke');
+    sim.s.money = -5e6;
+    sim.run(86400);
+    expect(sim.s.money).toBeGreaterThan(0);
+    expect(sim.s.debt).toBeGreaterThan(0);
+  });
+});
