@@ -185,10 +185,11 @@ input[type='checkbox'] { accent-color: #dfe9f7; }
 .cursor-tip .err { color: var(--bad); }
 .cursor-tip .wrn { color: var(--warn); }
 .toasts { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; max-width: 360px; pointer-events: none; }
-.toast { pointer-events: auto; text-align: left; background: var(--panel-solid); border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: 8px; padding: 8px 12px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); animation: toast-in 0.25s ease-out; }
-.toast.good { border-left-color: var(--good); }
-.toast.warn { border-left-color: var(--bad); }
-.toast.event { border-left-color: #f3d38a; }
+.toast { --tone: var(--accent); pointer-events: auto; display: flex; align-items: baseline; gap: 8px; text-align: left; background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 12px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); animation: toast-in 0.25s ease-out; }
+.toast::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tone); translate: 0 -1px; }
+.toast.good { --tone: var(--good); }
+.toast.warn { --tone: var(--bad); }
+.toast.event { --tone: #f3d38a; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 .paused-chip { position: absolute; top: 72px; right: 12px; font-size: 11px; color: var(--warn); background: rgba(12, 15, 20, 0.8); border: 1px solid rgba(243, 178, 122, 0.3); padding: 3px 10px; border-radius: 99px; pointer-events: none; }
 .inspector ~ .paused-chip { display: none; }
