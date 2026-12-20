@@ -1,0 +1,358 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { GameClient } from '../game/client';
+import { importFile, listSlots, readSlot, writeSlot, type SlotMeta } from '../game/storage';
+import { MapRenderer, type OverlayMode } from '../render/renderer';
+import { Ambience } from '../audio/ambient';
+import { SPEEDS } from '../game/protocol';
+import type { GameMode, TrackKind } from '../sim/types';
+import { ToolController, type ToolId } from './tools';
+import { Inspector } from './panels';
+import { Analytics, Help, History, NewGame, Saves, Settings, type Prefs } from './modals';
+import { clock, dayLabel, money, num } from './format';
+
+type ModalId = 'analytics' | 'saves' | 'settings' | 'help' | 'history' | 'new' | null;
+
+const TOOLS: { id: ToolId; key: string; name: string; icon: ReactNode }[] = [
+  { id: 'select', key: 'V', name: 'Select', icon: <path d="M6 4l11 6.5-5 1.2 3 5.8-2.2 1.1-3-5.8L6 16z" /> },
+  { id: 'station', key: 'B', name: 'Station', icon: <><circle cx="12" cy="12" r="5.5" /><circle cx="12" cy="12" r="2.2" className="fill" /></> },
+  { id: 'line', key: 'L', name: 'Line', icon: <><path d="M4 18l6-6h5l5-5" /><circle cx="4" cy="18" r="1.8" className="fill" /><circle cx="20" cy="7" r="1.8" className="fill" /></> },
+  { id: 'track', key: 'T', name: 'Track', icon: <><path d="M5 19L19 5" /><path d="M8 20l-3-3M11 17l-3-3M14 14l-3-3M17 11l-3-3M20 8l-3-3" /></> },
+  { id: 'junction', key: 'J', name: 'Junction', icon: <><path d="M4 18L12 10L20 18M12 10V4" /><circle cx="12" cy="10" r="2" className="fill" /></> },
+  { id: 'demolish', key: 'X', name: 'Demolish', icon: <path d="M6 6l12 12M18 6L6 18" /> },
+];
+
+const LEVELS: { id: TrackKind; name: string; unlock?: string }[] = [
+  { id: 'surface', name: 'Surface' },
+  { id: 'elevated', name: 'Elevated', unlock: 'elevated' },
+  { id: 'tunnel', name: 'Tunnel', unlock: 'tunnel' },
+];
+
+const OVERLAYS: { id: OverlayMode; name: string; legend?: [string, string, string] }[] = [
+  { id: 'none', name: 'Map' },
+  { id: 'demand', name: 'Demand', legend: ['Homes', 'Jobs', 'linear-gradient(90deg,#78beff,#ffaa6e)'] },
+  { id: 'coverage', name: 'Coverage', legend: ['Well served', 'Unserved', 'linear-gradient(90deg,#5ec4b6,#f2c46e,#f06e64)'] },
+  { id: 'crowding', name: 'Crowding', legend: ['Seats free', 'Packed', 'linear-gradient(90deg,#5ec4b6,#f2c46e,#f06e64)'] },
+  { id: 'congestion', name: 'Congestion', legend: ['Free track', 'At capacity', 'linear-gradient(90deg,#5ec4b6,#f2c46e,#f06e64)'] },
+];
+
+const HINTS: Record<ToolId, string> = {
+  select: 'Click anything to inspect it · drag to pan · drag a selected station to move it',
+  station: 'Click to place a station · Tab changes level',
+  line: 'Click stops in order (empty ground adds a station) · double-click, Enter or right-click to open the line · click the first stop to loop',
+  track: 'Click two nodes to lay track · keeps chaining from the last node · Esc to stop',
+  junction: 'Click to place a junction for branches',
+  demolish: 'Click a station or track to remove it',
+  waypoints: 'Click to add bend points · Backspace removes the last · Enter applies · Esc cancels',
+};
+
+function loadPrefs(): Prefs {
+  try { return { volume: 0.4, labels: true, quality: 'high', ...JSON.parse(localStorage.getItem('metroform.prefs') ?? '{}') }; } catch { return { volume: 0.4, labels: true, quality: 'high' }; }
+}
+
+function useTicker(ms: number) {
+  const [, set] = useState(0);
+  useEffect(() => { const t = setInterval(() => set((v) => v + 1), ms); return () => clearInterval(t); }, [ms]);
+}
+
+export function App() {
+  const [client] = useState(() => new GameClient());
+  const [audio] = useState(() => new Ambience());
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [renderer, setRenderer] = useState<MapRenderer | null>(null);
+  const [tools, setTools] = useState<ToolController | null>(null);
+  const [screen, setScreen] = useState<'title' | 'game'>('title');
+  const [modal, setModal] = useState<ModalId>(null);
+  const [overlay, setOverlay] = useState<OverlayMode>('none');
+  const [ambient, setAmbient] = useState(false);
+  const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
+  const [toasts, setToasts] = useState<{ id: number; text: string; kind: string; x?: number; y?: number; at: number }[]>([]);
+  const [latest, setLatest] = useState<SlotMeta | null>(null);
+  const seenNotice = useRef(Infinity);
+  const s = useSyncExternalStore(client.subscribe, client.getState);
+  const ts = useSyncExternalStore(tools?.subscribe ?? noopSub, tools?.getState ?? nullState);
+  useTicker(250);
+
+  const toast = useCallback((text: string, kind = 'info', x?: number, y?: number) => {
+    setToasts((t) => [...t.slice(-4), { id: Math.random(), text, kind, x, y, at: performance.now() }]);
+  }, []);
+
+  // renderer + tools lifecycle
+  useEffect(() => {
+    const r = new MapRenderer(hostRef.current!, client);
+    const tc = new ToolController(client, r);
+    setRenderer(r);
+    if (import.meta.env.DEV) Object.assign(window, { __mf: { client, renderer: r } });
+    setTools(tc);
+    client.onError = (m) => toast(m, 'warn');
+    client.newGame({ seed: 'harbour-light', mode: 'zen' });
+    client.setSpeed(2);
+    r.ambient = true;
+    void listSlots().then((l) => setLatest(l.find((x) => x.id === 'autosave') ?? l[0] ?? null)).catch(() => {});
+    return () => { r.dispose(); audio.dispose(); };
+  }, [client, audio, toast]);
+
+  useEffect(() => {
+    if (!tools) return;
+    tools.onBuild = (ok) => audio.chime(ok ? 'build' : 'error');
+  }, [tools, audio]);
+
+  useEffect(() => { if (ts?.message) toast(ts.message.text, ts.message.kind === 'error' ? 'warn' : 'info'); }, [ts?.message, toast]);
+
+  // prefs
+  const setPrefs = (p: Prefs) => { setPrefsState(p); localStorage.setItem('metroform.prefs', JSON.stringify(p)); };
+  useEffect(() => {
+    audio.setVolume(screen === 'game' || ambient ? prefs.volume : 0);
+    if (renderer) { renderer.labelsVisible = prefs.labels; renderer.setQuality(prefs.quality); }
+  }, [prefs, renderer, audio, screen, ambient]);
+  useEffect(() => { if (renderer) renderer.ambient = screen === 'title' || ambient; }, [renderer, screen, ambient]);
+
+  // notices -> toasts
+  useEffect(() => {
+    const ns = s.info?.notices;
+    if (!ns || screen !== 'game') return;
+    if (seenNotice.current === Infinity) { seenNotice.current = ns.at(-1)?.id ?? 0; return; }
+    const fresh = ns.filter((n) => n.id > seenNotice.current);
+    if (!fresh.length) return;
+    seenNotice.current = fresh[fresh.length - 1].id;
+    for (const n of fresh.slice(-3)) toast(n.text, n.kind, n.x, n.y);
+    if (fresh.some((n) => n.kind === 'event' || n.kind === 'good')) audio.chime('notice');
+  }, [s.info?.notices, screen, toast, audio]);
+
+  useEffect(() => {
+    const t = setInterval(() => setToasts((v) => v.filter((x) => performance.now() - x.at < 9000)), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  // autosave once per game day and when the tab is hidden
+  const lastDay = useRef(-1);
+  const autosave = useCallback(async () => {
+    if (screen !== 'game' || !client.state.init) return;
+    try {
+      const file = await client.save();
+      const st = client.state;
+      await writeSlot({ id: 'autosave', name: 'Autosave', savedAt: new Date().toISOString(), cityName: st.city?.name ?? 'City', day: Math.floor(client.frame.time / 86400) + 1, population: st.info?.population ?? 0, mode: st.init?.mode ?? 'organic' }, file);
+    } catch (e) { toast(`Autosave failed: ${e instanceof Error ? e.message : e}`, 'warn'); }
+  }, [client, screen, toast]);
+  useEffect(() => {
+    const t = setInterval(() => {
+      const d = Math.floor(client.frame.time / 86400);
+      if (lastDay.current >= 0 && d !== lastDay.current) void autosave();
+      lastDay.current = d;
+    }, 2000);
+    const vis = () => { if (document.visibilityState === 'hidden') void autosave(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+  }, [client, autosave]);
+
+  // ambient city hum follows the clock
+  useEffect(() => {
+    const h = (client.frame.time % 86400) / 3600;
+    audio.setActivity(h > 6 && h < 22 ? 1 - Math.abs(h - 14) / 10 : 0.1);
+  });
+
+  const enterGame = (speed = 1) => {
+    seenNotice.current = Infinity;
+    lastDay.current = -1;
+    setScreen('game');
+    setModal(null);
+    setOverlay('none');
+    renderer?.setOverlay('none');
+    tools?.setTool('select');
+    tools?.select(null);
+    client.setSpeed(speed);
+    audio.start();
+  };
+  const startNew = (o: { seed: string; mode: GameMode; cityName?: string }) => { client.newGame(o); enterGame(1); };
+  const continueLatest = async () => {
+    if (!latest) return;
+    const f = await readSlot(latest.id);
+    if (!f) { toast('Save not found', 'warn'); return; }
+    client.load(f);
+    enterGame(0);
+  };
+  const loadFile = async (file: File) => {
+    try { client.load(await importFile(file)); enterGame(0); } catch (e) { toast(e instanceof Error ? e.message : String(e), 'warn'); }
+  };
+  const exportMap = async () => {
+    if (!renderer) return;
+    const blob = await renderer.exportImage(`${s.city?.name ?? 'Metroform'} · ${dayLabel(client.frame.time)}`);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(s.city?.name ?? 'metroform').replace(/\W+/g, '-').toLowerCase()}-map.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const pickOverlay = (o: OverlayMode) => { setOverlay(o); renderer?.setOverlay(o); };
+  const speedIdx = SPEEDS.indexOf(client.frame.speed);
+  const setSpeed = (v: number) => { client.setSpeed(v); audio.start(); };
+
+  // keyboard
+  useEffect(() => {
+    if (!tools || screen !== 'game') return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest?.('input, textarea, select') || modal && modal !== 'history') return;
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); void (e.shiftKey ? client.redo() : client.undo()).then((r) => r.label && toast(`${e.shiftKey ? 'Redid' : 'Undid'}: ${r.label}`)); return; }
+      if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); void client.redo().then((r) => r.label && toast(`Redid: ${r.label}`)); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (ambient) { if (k === 'h' || k === 'escape') setAmbient(false); return; }
+      const tool = TOOLS.find((t) => t.key.toLowerCase() === k);
+      if (tool) { tools.setTool(tool.id); return; }
+      switch (k) {
+        case 'escape': tools.cancel(); break;
+        case 'enter': void tools.finish(); break;
+        case 'backspace': e.preventDefault(); tools.backstep(); break;
+        case 'delete': {
+          const sel = tools.state.selection;
+          if (sel?.kind === 'station') void tools.run({ type: 'demolishStation', id: sel.id });
+          if (sel?.kind === 'segment') void tools.run({ type: 'demolishSegment', id: sel.id });
+          break;
+        }
+        case 'tab': {
+          e.preventDefault();
+          const avail = LEVELS.filter((l) => !l.unlock || s.net?.unlocks.includes(l.unlock));
+          const i = avail.findIndex((l) => l.id === tools.state.level);
+          tools.setLevel(avail[(i + 1) % avail.length].id);
+          break;
+        }
+        case ' ': e.preventDefault(); setSpeed(client.frame.speed ? 0 : 1); break;
+        case '1': case '2': case '3': case '4': setSpeed(SPEEDS[Number(k)]); break;
+        case 'o': { const i = OVERLAYS.findIndex((o) => o.id === overlay); pickOverlay(OVERLAYS[(i + 1) % OVERLAYS.length].id); break; }
+        case 'h': setAmbient(true); setModal(null); break;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const free = s.init?.mode !== 'organic';
+  const info = s.info, net = s.net;
+  const est = ts?.estimate, hover = ts?.hover;
+  const showUi = screen === 'game' && !ambient;
+  const money$ = client.frame.money;
+  const lowFunds = !free && money$ < 5e6;
+
+  return (
+    <div className={`app${showUi ? '' : ' bare'}`}>
+      <div className="map-host" ref={hostRef} />
+      {screen === 'title' && <NewGame latest={latest} canClose={false} onClose={() => {}} onStart={startNew} onContinue={() => void continueLatest()} onLoadFile={(f) => void loadFile(f)} />}
+      {screen === 'game' && modal === 'new' && <NewGame latest={null} canClose onClose={() => setModal(null)} onStart={startNew} onContinue={() => {}} onLoadFile={(f) => void loadFile(f)} />}
+      {ambient && <button className="ambient-exit" onClick={() => setAmbient(false)}>Press H to return</button>}
+
+      {showUi && modal !== 'new' && (
+        <>
+          <header className="topbar panel">
+            <div className="city">
+              <b>{s.city?.name ?? '…'}</b>
+              <span>{dayLabel(client.frame.time)} · <span className="mono">{clock(client.frame.time)}</span></span>
+            </div>
+            <div className="speeds" role="group" aria-label="Game speed">
+              {SPEEDS.map((v, i) => (
+                <button key={v} className={speedIdx === i ? 'on' : ''} onClick={() => setSpeed(v)} aria-label={v ? `Speed ${v}×` : 'Pause'} title={v ? `${v}× (${i})` : 'Pause (Space)'}>
+                  {v ? `${v}×` : <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2" width="2.5" height="8" rx="0.6" /><rect x="7" y="2" width="2.5" height="8" rx="0.6" /></svg>}
+                </button>
+              ))}
+            </div>
+            <div className="kpi-row">
+              {!free && <div className={`kpi${lowFunds ? ' warn' : ''}`} title={info?.debt ? `Loan outstanding ${money(info.debt)}` : 'Funds'}><span>Funds</span><b className="mono">{money(money$)}</b></div>}
+              <div className="kpi"><span>Population</span><b className="mono">{num(info?.population ?? 0)}</b></div>
+              <div className="kpi"><span>Trips today</span><b className="mono">{num(info?.today.trips ?? 0)}</b></div>
+            </div>
+            <div className="spacer" />
+            <div className="undo" role="group" aria-label="History">
+              <button className="icon-btn" disabled={!net?.undo} onClick={() => void client.undo()} title={net?.undo ? `Undo ${net.undo} (Ctrl+Z)` : 'Nothing to undo'} aria-label="Undo">↶</button>
+              <button className="icon-btn" disabled={!net?.redo} onClick={() => void client.redo()} title={net?.redo ? `Redo ${net.redo} (Ctrl+Y)` : 'Nothing to redo'} aria-label="Redo">↷</button>
+            </div>
+            <nav className="menu">
+              <button onClick={() => setModal('analytics')}>Analytics</button>
+              <button onClick={() => setModal('history')}>History</button>
+              <button onClick={() => setModal('saves')}>Saves</button>
+              <button onClick={() => setModal('settings')}>Settings</button>
+              <button onClick={() => setModal('help')} aria-label="Help">?</button>
+              <button onClick={() => { setModal('new'); }}>New city</button>
+            </nav>
+          </header>
+
+          {modal !== 'history' && (
+            <nav className="toolbar panel" aria-label="Tools">
+              {TOOLS.map((t) => (
+                <button key={t.id} className={ts?.tool === t.id || (t.id === 'select' && ts?.tool === 'waypoints') ? 'on' : ''} onClick={() => tools?.setTool(t.id)} title={`${t.name} (${t.key})`} aria-label={t.name} aria-pressed={ts?.tool === t.id}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">{t.icon}</svg>
+                  <kbd>{t.key}</kbd>
+                </button>
+              ))}
+              {ts && ['station', 'line', 'track', 'junction'].includes(ts.tool) && (
+                <div className="levels" role="radiogroup" aria-label="Build level">
+                  {LEVELS.map((l) => {
+                    const locked = !!l.unlock && !net?.unlocks.includes(l.unlock);
+                    return <button key={l.id} role="radio" aria-checked={ts.level === l.id} className={`${ts.level === l.id ? 'on' : ''} lvl-${l.id}`} disabled={locked} onClick={() => tools?.setLevel(l.id)} title={locked ? `${l.name}: not unlocked yet` : `${l.name} (Tab)`}>{l.name}</button>;
+                  })}
+                </div>
+              )}
+            </nav>
+          )}
+
+          <div className="overlays panel" role="radiogroup" aria-label="Overlay">
+            {OVERLAYS.map((o) => <button key={o.id} role="radio" aria-checked={overlay === o.id} className={overlay === o.id ? 'on' : ''} onClick={() => pickOverlay(o.id)}>{o.name}</button>)}
+            {OVERLAYS.find((o) => o.id === overlay)?.legend && (() => {
+              const [a, b, g] = OVERLAYS.find((o) => o.id === overlay)!.legend!;
+              return <div className="legend-bar"><span>{a}</span><i style={{ background: g }} /><span>{b}</span></div>;
+            })()}
+          </div>
+
+          {modal !== 'history' && net && (
+            <section className="lines panel" aria-label="Lines">
+              <header><span>Lines</span><button className="btn small" onClick={() => tools?.setTool('line')}>+ New line</button></header>
+              {net.lines.length === 0 && <p className="hint">Place a few stations (B), then draw a line through them (L).</p>}
+              <ul>
+                {net.lines.map((l) => {
+                  const n = net.trains.filter((t) => t.lineId === l.id).length;
+                  const sel = ts?.selection?.kind === 'line' && ts.selection.id === l.id;
+                  return (
+                    <li key={l.id}>
+                      <button className={sel ? 'on' : ''} onClick={() => tools?.select(sel ? null : { kind: 'line', id: l.id })}>
+                        <i style={{ background: l.color }} /><span>{l.name}</span><small>{n} train{n === 1 ? '' : 's'}</small>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
+          {tools && ts && modal !== 'history' && <Inspector selection={ts.selection} s={s} tools={tools} free={free} />}
+
+          {ts && modal !== 'history' && <div className="hintbar">{HINTS[ts.tool]}</div>}
+
+          {est && hover && (
+            <div className="cursor-tip" style={{ transform: `translate(${hover.sx + 18}px, ${hover.sy + 64}px)` }}>
+              <b>{est.label}</b>
+              {!free && <span className="mono">{money(est.cost)}</span>}
+              {est.errors.slice(0, 2).map((e) => <div key={e} className="err">{e}</div>)}
+              {est.warnings.slice(0, 2).map((w) => <div key={w} className="wrn">{w}</div>)}
+            </div>
+          )}
+
+          <div className="toasts" aria-live="polite">
+            {toasts.map((t) => (
+              <button key={t.id} className={`toast ${t.kind}`} onClick={() => { if (t.x !== undefined && t.y !== undefined) renderer?.focus(t.x, t.y); setToasts((v) => v.filter((x) => x.id !== t.id)); }}>
+                {t.text}
+              </button>
+            ))}
+          </div>
+
+          {client.frame.speed === 0 && modal !== 'history' && <div className="paused-chip">Paused · Space to resume</div>}
+
+          {modal === 'analytics' && <Analytics s={s} onClose={() => setModal(null)} />}
+          {modal === 'saves' && <Saves client={client} s={s} onClose={() => setModal(null)} onLoaded={() => enterGame(0)} notify={(t, err) => toast(t, err ? 'warn' : 'good')} />}
+          {modal === 'settings' && <Settings client={client} s={s} prefs={prefs} setPrefs={setPrefs} onClose={() => setModal(null)} onExport={() => void exportMap()} />}
+          {modal === 'help' && <Help onClose={() => setModal(null)} />}
+          {modal === 'history' && renderer && <History client={client} renderer={renderer} s={s} onClose={() => setModal(null)} />}
+        </>
+      )}
+    </div>
+  );
+}
+
+const noopSub = () => () => {};
+const nullState = () => null;

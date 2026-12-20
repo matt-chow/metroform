@@ -7,8 +7,8 @@ import type { StockId } from '../sim/types';
 import type { NetView } from '../game/protocol';
 import { LEVEL_Y } from './network';
 
-const CAR = 0.22;
-const DIMS: Record<StockId, [number, number]> = { light: [0.15, 0.11], heavy: [0.2, 0.13], express: [0.17, 0.1] };
+const CAR = 0.32;
+const DIMS: Record<StockId, [number, number]> = { light: [0.22, 0.14], heavy: [0.27, 0.16], express: [0.24, 0.13] };
 
 /** Instanced carriages placed along the track from the worker's train buffer. */
 export class TrainLayer {
@@ -24,7 +24,7 @@ export class TrainLayer {
 
   constructor() {
     const g = new RoundedBoxGeometry(1, 1, 1, 2, 0.22);
-    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, depthTest: false, transparent: true });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true });
     this.mesh = new THREE.InstancedMesh(g, mat, this.cap);
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.cap * 3), 3);
     this.mesh.renderOrder = 30;
@@ -48,11 +48,11 @@ export class TrainLayer {
       const line = lineById.get(lineId);
       if (!pl || !line) continue;
       const level = cache.segById.get(seg)?.kind ?? 'surface';
-      const off = lineOffset(seg, lineId) + (dir > 0 ? 0.075 : -0.075);
+      const off = lineOffset(seg, lineId) + (dir > 0 ? 0.06 : -0.06);
       const [w, h] = DIMS[line.stock];
       const t = trainById.get(id);
       const gen = t ? Object.values(t.up).reduce((a, b) => a + b, 0) : 0;
-      this.c.set(line.color).lerp(this.white, Math.min(0.45, 0.1 + gen * 0.025));
+      this.c.set(line.color).lerp(this.white, Math.min(0.85, 0.62 + gen * 0.02));
       if (state === 3 && Math.floor(time / 2) % 2 === 0) this.c.set('#ff6b5b');
       const dim = highlightLine != null && highlightLine !== lineId;
       if (dim) this.c.multiplyScalar(0.35);

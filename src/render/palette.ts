@@ -1,11 +1,11 @@
 /** Shared dark-mode palette. */
 export const PAL = {
   bg: '#0c0f14',
-  land: [27, 32, 40] as const,
+  land: [34, 40, 49] as const,
   landLocked: [17, 20, 26] as const,
   water: '#0f2433',
   waterEdge: '#173548',
-  park: [30, 46, 39] as const,
+  park: [36, 56, 46] as const,
   road: 'rgba(58, 66, 80, 0.55)',
   track: '#2f3642',
   trackElevated: '#4a5261',

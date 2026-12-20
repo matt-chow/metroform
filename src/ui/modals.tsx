@@ -1,0 +1,321 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { DayStats, GameMode, HistoryFrame } from '../sim/types';
+import { UNLOCKS } from '../sim/types';
+import type { GameClient, ClientState } from '../game/client';
+import { deleteSlot, exportFile, importFile, listSlots, readSlot, writeSlot, type SlotMeta } from '../game/storage';
+import type { SaveFile } from '../sim/serialize';
+import type { MapRenderer } from '../render/renderer';
+import { clock, money, num, pct } from './format';
+
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    window.addEventListener('keydown', k, true);
+    return () => window.removeEventListener('keydown', k, true);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal panel${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+        <header><h2>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Close">×</button></header>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ charts
+function Chart({ title, series, fmt, height = 120 }: { title: string; series: { name: string; color: string; values: number[] }[]; fmt: (v: number) => string; height?: number }) {
+  const W = 320, H = height, pad = 4;
+  const all = series.flatMap((s) => s.values);
+  const n = Math.max(1, ...series.map((s) => s.values.length));
+  const max = Math.max(1e-9, ...all), min = Math.min(0, ...all);
+  const x = (i: number) => pad + (i / Math.max(1, n - 1)) * (W - pad * 2);
+  const y = (v: number) => H - pad - ((v - min) / (max - min || 1)) * (H - pad * 2);
+  const last = series[0]?.values.at(-1) ?? 0;
+  return (
+    <figure className="chart">
+      <figcaption><span>{title}</span><b>{fmt(last)}</b></figcaption>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={title}>
+        {min < 0 && <line x1={0} x2={W} y1={y(0)} y2={y(0)} className="zero" />}
+        {series.map((s) => {
+          if (!s.values.length) return null;
+          const d = s.values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
+          return (
+            <g key={s.name}>
+              {series.length === 1 && <path d={`${d}L${x(s.values.length - 1)},${H}L${x(0)},${H}Z`} fill={s.color} opacity={0.12} />}
+              <path d={d} fill="none" stroke={s.color} strokeWidth={1.8} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+            </g>
+          );
+        })}
+      </svg>
+      {series.length > 1 && <div className="legend">{series.map((s) => <span key={s.name}><i style={{ background: s.color }} />{s.name}</span>)}</div>}
+    </figure>
+  );
+}
+
+export function Analytics({ s, onClose }: { s: ClientState; onClose: () => void }) {
+  const info = s.info;
+  const days: DayStats[] = useMemo(() => (info ? [...info.stats, info.today] : []), [info]);
+  if (!info || !s.net || !s.cache) return null;
+  const col = (k: keyof DayStats) => days.map((d) => d[k] as number);
+  const net = s.net, cache = s.cache;
+  const busiest = net.stations.filter((st) => st.kind === 'station').map((st) => ({ st, b: info.boardings[st.id] ?? 0, w: info.waiting[st.id] ?? 0 })).sort((a, b) => b.b - a.b).slice(0, 8);
+  return (
+    <Modal title="Analytics" onClose={onClose} wide>
+      <div className="kpis">
+        <div><span>Population</span><b>{num(info.population)}</b></div>
+        <div><span>Within walk of a station</span><b>{pct(info.population ? info.coveredPop / info.population : 0)}</b></div>
+        <div><span>Trips today</span><b>{num(info.today.trips)}</b></div>
+        <div><span>Fare revenue today</span><b>{money(info.today.revenue)}</b></div>
+        <div><span>Avg journey</span><b>{info.today.avgJourney.toFixed(1)} min</b></div>
+        <div><span>Loan outstanding</span><b>{money(info.debt)}</b></div>
+      </div>
+      {days.length < 2 && <p className="hint">Charts fill in as days pass. Run the clock to see trends.</p>}
+      <div className="charts">
+        <Chart title="Daily trips" series={[{ name: 'Trips', color: '#94bdf0', values: col('trips') }]} fmt={num} />
+        <Chart title="Population" series={[{ name: 'Population', color: '#9fd4b0', values: col('population') }]} fmt={num} />
+        <Chart title="Revenue vs costs" series={[{ name: 'Fares', color: '#9fd4b0', values: col('revenue') }, { name: 'Funding', color: '#94bdf0', values: col('funding') }, { name: 'Costs', color: '#f2a7a0', values: col('costs') }]} fmt={(v) => money(v)} />
+        <Chart title="Balance" series={[{ name: 'Balance', color: '#f3d38a', values: col('balance') }]} fmt={(v) => money(v)} />
+        <Chart title="Coverage" series={[{ name: 'Coverage', color: '#8fd6cf', values: col('coverage') }]} fmt={pct} />
+        <Chart title="Journey and wait (min)" series={[{ name: 'Journey', color: '#c4b2f0', values: col('avgJourney') }, { name: 'Wait', color: '#f4bf94', values: col('avgWait') }]} fmt={(v) => v.toFixed(1)} />
+        <Chart title="Train load factor" series={[{ name: 'Load', color: '#f0b3d2', values: col('utilization') }]} fmt={pct} />
+        <Chart title="Riders who gave up" series={[{ name: 'Gave up', color: '#f2a7a0', values: col('gaveUp') }]} fmt={num} />
+      </div>
+      <div className="two-col">
+        <section>
+          <h3>Lines</h3>
+          <table className="table">
+            <thead><tr><th>Line</th><th>Trains</th><th>Headway</th><th>Crowding</th></tr></thead>
+            <tbody>
+              {net.lines.map((l) => {
+                const hw = Math.min(...Object.entries(info.headway).filter(([k]) => k.startsWith(`${l.id}.`)).map(([, v]) => v));
+                const cr = Math.max(0, ...Object.entries(info.crowd).filter(([k]) => k.startsWith(`${l.id}.`)).map(([, v]) => v));
+                return <tr key={l.id}><td><i className="dot" style={{ background: l.color }} />{l.name}</td><td>{net.trains.filter((t) => t.lineId === l.id).length}</td><td>{Number.isFinite(hw) ? `${Math.round(hw / 60)} min` : '—'}</td><td className={cr > 0.9 ? 'warn' : ''}>{pct(cr)}</td></tr>;
+              })}
+              {!net.lines.length && <tr><td colSpan={4} className="muted">No lines yet</td></tr>}
+            </tbody>
+          </table>
+        </section>
+        <section>
+          <h3>Busiest stations today</h3>
+          <table className="table">
+            <thead><tr><th>Station</th><th>Boardings</th><th>Waiting</th></tr></thead>
+            <tbody>
+              {busiest.map(({ st, b, w }) => <tr key={st.id}><td>{st.name}<small> {(cache.linesAt.get(st.id) ?? []).length} lines</small></td><td>{num(b)}</td><td>{num(w)}</td></tr>)}
+              {!busiest.length && <tr><td colSpan={3} className="muted">No stations yet</td></tr>}
+            </tbody>
+          </table>
+        </section>
+      </div>
+      <section>
+        <h3>Milestones</h3>
+        <div className="unlocks">
+          {UNLOCKS.map((u) => {
+            const on = net.unlocks.includes(u.id);
+            return <div key={u.id} className={`unlock${on ? ' on' : ''}`}><b>{u.name}</b><span>{on ? 'Unlocked' : `${u.pop ? `${num(u.pop)} pop · ` : ''}${num(u.riders)} daily riders`}</span><small>{u.desc}</small></div>;
+          })}
+        </div>
+      </section>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ history
+export function History({ client, renderer, s, onClose }: { client: GameClient; renderer: MapRenderer; s: ClientState; onClose: () => void }) {
+  const [frames, setFrames] = useState<HistoryFrame[] | null>(null);
+  const [i, setI] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => { void client.history().then((f) => { setFrames(f); setI(f.length - 1); }); }, [client]);
+  useEffect(() => { if (frames?.[i]) void renderer.setHistory(frames[i]); }, [frames, i, renderer]);
+  useEffect(() => () => { void renderer.setHistory(null); }, [renderer]);
+  useEffect(() => {
+    if (!playing || !frames) return;
+    const t = setInterval(() => setI((v) => { if (v >= frames.length - 1) { setPlaying(false); return v; } return v + 1; }), 650);
+    return () => clearInterval(t);
+  }, [playing, frames]);
+  const f = frames?.[i];
+  const changes = (s.info?.changes ?? []).filter((c) => f && Math.floor(c.t / 86400) === f.day).slice(-6);
+  return (
+    <div className="history-bar panel" role="region" aria-label="History playback">
+      <button className="btn" onClick={() => { if (frames && i >= frames.length - 1) setI(0); setPlaying(!playing); }} aria-label={playing ? 'Pause playback' : 'Play history'}>{playing ? 'Pause' : 'Play'}</button>
+      <div className="history-main">
+        <div className="history-label">{f ? <>Day {f.day + 1} · {f.network.stations.filter((x) => x.kind === 'station').length} stations · {f.network.lines.length} lines</> : 'Loading…'}</div>
+        <input type="range" min={0} max={Math.max(0, (frames?.length ?? 1) - 1)} value={i} onChange={(e) => { setPlaying(false); setI(Number(e.target.value)); }} aria-label="Day" />
+        {changes.length > 0 && <div className="history-changes">{changes.map((c, k) => <span key={k}>{clock(c.t)} {c.label}</span>)}</div>}
+      </div>
+      <button className="btn" onClick={onClose}>Back to live</button>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ saves
+export function Saves({ client, s, onClose, onLoaded, notify }: { client: GameClient; s: ClientState; onClose: () => void; onLoaded: () => void; notify: (t: string, err?: boolean) => void }) {
+  const [slots, setSlots] = useState<SlotMeta[]>([]);
+  const [name, setName] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const refresh = () => void listSlots().then(setSlots).catch((e) => notify(String(e), true));
+  useEffect(refresh, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const meta = (id: string, n: string): SlotMeta => ({ id, name: n, savedAt: new Date().toISOString(), cityName: s.city?.name ?? 'City', day: Math.floor(client.frame.time / 86400) + 1, population: s.info?.population ?? 0, mode: s.init?.mode ?? 'organic' });
+  const save = async (id: string, n: string) => {
+    try { await writeSlot(meta(id, n), await client.save()); notify(`Saved “${n}”`); refresh(); } catch (e) { notify(`Save failed: ${e instanceof Error ? e.message : e}`, true); }
+  };
+  const load = async (id: string) => {
+    const f = await readSlot(id);
+    if (!f) { notify('Save not found', true); return; }
+    client.load(f); onLoaded(); onClose();
+  };
+  const exp = async () => {
+    const blob = await exportFile(await client.save());
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(s.city?.name ?? 'metroform').replace(/\W+/g, '-').toLowerCase()}-day${Math.floor(client.frame.time / 86400) + 1}.metroform`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const imp = async (file: File) => {
+    try {
+      const f = await importFile(file);
+      if ((f as SaveFile).format !== 'metroform-save') throw new Error('Not a Metroform save file');
+      client.load(f); onLoaded(); onClose();
+    } catch (e) { notify(e instanceof Error ? e.message : String(e), true); }
+  };
+  return (
+    <Modal title="Saves" onClose={onClose}>
+      <form className="row-inputs" onSubmit={(e) => { e.preventDefault(); const n = name.trim() || `${s.city?.name ?? 'City'} · Day ${Math.floor(client.frame.time / 86400) + 1}`; void save(`slot-${Date.now()}`, n); setName(''); }}>
+        <input className="grow" placeholder="Name this save" value={name} onChange={(e) => setName(e.target.value)} aria-label="Save name" maxLength={48} />
+        <button className="btn primary" type="submit">Save</button>
+      </form>
+      <ul className="slots">
+        {slots.map((sl) => (
+          <li key={sl.id}>
+            <div><b>{sl.name}</b><small>{sl.id === 'autosave' ? 'Autosave · ' : ''}{sl.cityName} · Day {sl.day} · {num(sl.population)} people · {sl.mode} · {new Date(sl.savedAt).toLocaleString()}</small></div>
+            <div className="slot-actions">
+              <button className="btn small" onClick={() => void load(sl.id)}>Load</button>
+              {sl.id !== 'autosave' && <button className="btn small" onClick={() => void save(sl.id, sl.name)}>Overwrite</button>}
+              <button className="btn small danger" onClick={() => void deleteSlot(sl.id).then(refresh)} aria-label={`Delete ${sl.name}`}>Delete</button>
+            </div>
+          </li>
+        ))}
+        {!slots.length && <li className="muted">No saves yet.</li>}
+      </ul>
+      <div className="actions">
+        <button className="btn" onClick={() => void exp()}>Export file</button>
+        <button className="btn" onClick={() => fileRef.current?.click()}>Import file</button>
+        <input ref={fileRef} type="file" accept=".metroform,.json,.gz" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void imp(f); e.target.value = ''; }} />
+      </div>
+      <p className="hint">The game autosaves every in-game day and when you leave the tab. Exported files are versioned and can be imported into newer releases.</p>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ settings
+export interface Prefs { volume: number; labels: boolean; quality: 'high' | 'low' }
+
+export function Settings({ client, s, prefs, setPrefs, onClose, onExport }: { client: GameClient; s: ClientState; prefs: Prefs; setPrefs: (p: Prefs) => void; onClose: () => void; onExport: () => void }) {
+  const st = s.net?.settings;
+  if (!st) return null;
+  const set = (patch: Partial<typeof st>) => void client.run({ type: 'settings', patch });
+  return (
+    <Modal title="Settings" onClose={onClose}>
+      <h3>City</h3>
+      <label className="field">City name
+        <input defaultValue={s.city?.name} maxLength={40} onBlur={(e) => e.target.value.trim() && e.target.value !== s.city?.name && void client.run({ type: 'renameCity', name: e.target.value })} />
+      </label>
+      <label className="field">Fare level · {pct(st.fareLevel)}
+        <input type="range" min={0.5} max={2} step={0.05} value={st.fareLevel} onChange={(e) => set({ fareLevel: Number(e.target.value) })} />
+        <small>Higher fares earn more per trip but fewer people ride.</small>
+      </label>
+      <label className="toggle"><input type="checkbox" checked={st.events} onChange={(e) => set({ events: e.target.checked })} /> City events (concerts, matches, closures)</label>
+      <label className="toggle"><input type="checkbox" checked={st.breakdowns} onChange={(e) => set({ breakdowns: e.target.checked })} /> Train breakdowns</label>
+      <label className="toggle"><input type="checkbox" checked={st.snapping} onChange={(e) => set({ snapping: e.target.checked })} /> Snap to grid</label>
+      <h3>Display and sound</h3>
+      <label className="field">Ambient sound · {pct(prefs.volume)}
+        <input type="range" min={0} max={1} step={0.05} value={prefs.volume} onChange={(e) => setPrefs({ ...prefs, volume: Number(e.target.value) })} />
+      </label>
+      <label className="toggle"><input type="checkbox" checked={prefs.labels} onChange={(e) => setPrefs({ ...prefs, labels: e.target.checked })} /> Station and district labels</label>
+      <label className="toggle"><input type="checkbox" checked={prefs.quality === 'high'} onChange={(e) => setPrefs({ ...prefs, quality: e.target.checked ? 'high' : 'low' })} /> High quality shadows</label>
+      <div className="actions"><button className="btn" onClick={onExport}>Export map image</button></div>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ help
+const KEYS: [string, string][] = [
+  ['V', 'Select and inspect. Drag a selected station to move it'],
+  ['B', 'Build station'],
+  ['L', 'Draw a line: click stops in order, double-click or Enter to open it. Click the first stop again to make a loop'],
+  ['T', 'Lay track between two nodes (for branches and shared track)'],
+  ['J', 'Place a junction'],
+  ['X', 'Demolish'],
+  ['Tab', 'Cycle surface / elevated / tunnel'],
+  ['Backspace', 'Remove the last stop or waypoint while drawing'],
+  ['Esc / right-click', 'Cancel'],
+  ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
+  ['Space', 'Pause or resume'],
+  ['1 – 4', 'Speed 1×, 2×, 5×, 10×'],
+  ['O', 'Cycle overlays'],
+  ['WASD / arrows / drag', 'Pan'],
+  ['Wheel', 'Zoom to cursor'],
+  ['H', 'Ambience view (hide the interface)'],
+];
+
+export function Help({ onClose }: { onClose: () => void }) {
+  return (
+    <Modal title="How to play" onClose={onClose}>
+      <p>Your city grows wherever it is easy to get around. Place stations near homes and jobs, connect them with lines, and keep trains frequent and uncrowded. Ridership earns fares and city funding; good service attracts denser development, which unlocks new regions and technology.</p>
+      <p>Lines auto-route along 45° tracks. Lines that share a segment run side by side and share capacity. Upgrade signalling for closer headways. Shortfalls are covered by a city loan, so you can always recover.</p>
+      <dl className="keys">{KEYS.map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}</dl>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ new game
+const MODES: { id: GameMode; name: string; desc: string }[] = [
+  { id: 'organic', name: 'Organic City', desc: 'Start with a budget. Grow ridership, unlock land and technology.' },
+  { id: 'sandbox', name: 'Sandbox', desc: 'Unlimited funds, all land and technology unlocked.' },
+  { id: 'zen', name: 'Zen', desc: 'No money and no disruptions. Just build and watch the city grow.' },
+];
+
+const randomSeed = () => Math.random().toString(36).slice(2, 8);
+
+export function NewGame({ onStart, onContinue, onLoadFile, canClose, onClose, latest }: { onStart: (o: { seed: string; mode: GameMode; cityName?: string }) => void; onContinue: () => void; onLoadFile: (f: File) => void; canClose: boolean; onClose: () => void; latest: SlotMeta | null }) {
+  const [seed, setSeed] = useState(randomSeed);
+  const [mode, setMode] = useState<GameMode>('organic');
+  const [name, setName] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  return (
+    <div className="title-screen">
+      <div className="title-card panel">
+        <div className="brand">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 22 L13 15 L19 15 L26 8" stroke="#94bdf0" strokeWidth="3.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /><path d="M6 10 L12 16 L12 26" stroke="#f2a7a0" strokeWidth="3.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /><circle cx="12.5" cy="15.5" r="3.6" fill="#f4f1ea" stroke="#11151b" strokeWidth="1.6" /></svg>
+          <div><h1>Metroform</h1><p>Build the metro. The city follows.</p></div>
+        </div>
+        {latest && (
+          <button className="continue" onClick={onContinue}>
+            <span>Continue</span>
+            <small>{latest.cityName} · Day {latest.day} · {num(latest.population)} people</small>
+          </button>
+        )}
+        <div className="modes" role="radiogroup" aria-label="Game mode">
+          {MODES.map((m) => (
+            <button key={m.id} role="radio" aria-checked={mode === m.id} className={`mode${mode === m.id ? ' on' : ''}`} onClick={() => setMode(m.id)}>
+              <b>{m.name}</b><span>{m.desc}</span>
+            </button>
+          ))}
+        </div>
+        <div className="row-inputs">
+          <label className="field grow">City name<input placeholder="Generated from the seed" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
+          <label className="field">Seed
+            <span className="seed"><input value={seed} onChange={(e) => setSeed(e.target.value)} maxLength={24} /><button className="icon-btn" title="Random seed" aria-label="Random seed" onClick={() => setSeed(randomSeed())}>↻</button></span>
+          </label>
+        </div>
+        <div className="actions">
+          {canClose && <button className="btn" onClick={onClose}>Back</button>}
+          <button className="btn" onClick={() => fileRef.current?.click()}>Import save</button>
+          <input ref={fileRef} type="file" accept=".metroform,.json,.gz" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onLoadFile(f); e.target.value = ''; }} />
+          <button className="btn primary" onClick={() => onStart({ seed: seed.trim() || randomSeed(), mode, cityName: name.trim() || undefined })}>Found city</button>
+        </div>
+      </div>
+    </div>
+  );
+}

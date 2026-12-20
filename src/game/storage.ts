@@ -28,7 +28,7 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
 
 export async function listSlots(): Promise<SlotMeta[]> {
   const all = await tx<SlotRecord[]>('readonly', (s) => s.getAll() as IDBRequest<SlotRecord[]>);
-  return all.map(({ file: _file, ...meta }) => meta).sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+  return all.map((r) => ({ id: r.id, name: r.name, savedAt: r.savedAt, cityName: r.cityName, day: r.day, population: r.population, mode: r.mode })).sort((a, b) => b.savedAt.localeCompare(a.savedAt));
 }
 
 export function writeSlot(meta: SlotMeta, file: SaveFile) {

@@ -121,10 +121,12 @@ export class MapRenderer {
   }
 
   // ---------------------------------------------------------------- sync
+  private lastInit: unknown = null;
   private sync() {
-    const { net, cache, info } = this.client.state;
+    const { net, cache, info, init } = this.client.state;
+    if (init !== this.lastInit) { this.lastInit = init; this.cityKey = -1; this.netKey = ''; this.fitCity(); }
     if (!net || !cache || this.history) return;
-    const key = `${net.netVersion}|${this.overlayMode}|${this.style.highlightLine}|${this.style.selectedStation}|${this.style.selectedSegment}|${this.overlayMode === 'crowding' || this.overlayMode === 'congestion' || this.overlayMode === 'none' ? info?.today.trips.toFixed(-1) ?? '' : ''}`;
+    const key = `${net.netVersion}|${this.overlayMode}|${this.style.highlightLine}|${this.style.selectedStation}|${this.style.selectedSegment}|${this.overlayMode === 'crowding' || this.overlayMode === 'congestion' || this.overlayMode === 'none' ? Math.floor((info?.today.trips ?? 0) / 200) : ''}`;
     if (key !== this.netKey) {
       this.netKey = key;
       this.rebuildNetwork();
@@ -152,17 +154,25 @@ export class MapRenderer {
         return worst < 0 ? '#4b5563' : hex(ramp(worst / 1.0));
       };
     } else if (this.overlayMode === 'congestion' && info) {
-      const segLen = (id: number) => cache.geom.get(id)?.length ?? 1;
       style.colorFor = (segId) => {
         const flow = info.segFlow[segId] ?? 0;
         const seg = cache.segById.get(segId);
         const capTph = [18, 26, 36][seg?.signal ?? 0];
-        // segFlow holds decayed traversals; approx trains per hour
-        return hex(ramp(Math.min(1, flow / (capTph * 0.75) / Math.max(0.5, segLen(segId) / segLen(segId)))));
+        // segFlow halves hourly, so it settles near 2x the hourly traversal count
+        return hex(ramp(Math.min(1, flow / 2 / capTph)));
       };
     }
     this.network.build(net, cache, this.client.cityModel(), style);
     this.refreshOverlay();
+  }
+
+  setQuality(q: 'high' | 'low') {
+    const hi = q === 'high';
+    if (this.renderer.shadowMap.enabled === hi) return;
+    this.renderer.shadowMap.enabled = hi;
+    this.renderer.setPixelRatio(hi ? Math.min(2, window.devicePixelRatio) : 1);
+    this.scene.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.Material) o.material.needsUpdate = true; });
+    this.resize();
   }
 
   setOverlay(mode: OverlayMode) {
@@ -451,7 +461,7 @@ export class MapRenderer {
         place(`s${s.id}`, s.name, p.x, p.y, `lbl station${rank >= 3 ? ' major' : ''}${s.closedUntil ? ' closed' : ''}`, rank >= 10);
       }
     }
-    if (city && this.zoom < 11) {
+    if (city && this.zoom < 30) {
       city.districts.forEach((d, i) => {
         const r = Math.floor(d.y / 32) * 4 + Math.floor(d.x / 32);
         if (!city.regionUnlocked[r] && !d.satellite) return;

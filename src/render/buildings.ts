@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { MAP_SIZE, Z } from '../sim/types';
 import { BUILDING_COLORS } from './palette';
 
-export const FLOOR_H = 0.085;
+export const FLOOR_H = 0.13;
 
 const HEAD = /* glsl */ `
 attribute vec3 aOffset;
