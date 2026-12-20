@@ -18,7 +18,7 @@ import { generateCity, idx, regionOf } from './worldgen';
 
 export const SAVE_VERSION = 1;
 export const LINE_COLORS = ['#f2a7a0', '#9fd4b0', '#94bdf0', '#f3d38a', '#c4b2f0', '#f0b3d2', '#8fd6cf', '#f4bf94', '#b6d687', '#a9b6fb', '#e8e3d3', '#f59fb6'];
-export const TRAIN_STRIDE = 10;
+export const TRAIN_STRIDE = 11;
 
 export type Command =
   | { type: 'buildStation'; x: number; y: number; level: TrackKind; kind: 'station' | 'junction' }
@@ -42,7 +42,9 @@ export type Command =
   | { type: 'reassignTrain'; id: number; lineId: number }
   | { type: 'unlockRegion'; region: number }
   | { type: 'settings'; patch: Partial<Settings> }
-  | { type: 'renameCity'; name: string };
+  | { type: 'renameCity'; name: string }
+  /** Atomic group; negative ids (-1, -2, ...) refer to ids created earlier in the batch. */
+  | { type: 'batch'; label: string; cmds: Command[] };
 
 export interface CommandResult { ok: boolean; error?: string; cost?: number; id?: number }
 
@@ -881,6 +883,20 @@ export class Sim {
         s.settings.fareLevel = Math.max(0.5, Math.min(2, s.settings.fareLevel));
         return { ok: true };
       }
+      case 'batch': {
+        const made: number[] = [];
+        const fix = (n: number) => (n < 0 ? made[-n - 1] ?? n : n);
+        let cost = 0, id: number | undefined;
+        for (const sub of cmd.cmds) {
+          const c = JSON.parse(JSON.stringify(sub)) as Record<string, unknown>;
+          for (const k of ['a', 'b', 'id', 'lineId']) if (typeof c[k] === 'number') c[k] = fix(c[k] as number);
+          for (const k of ['stops', 'nodes']) if (Array.isArray(c[k])) c[k] = (c[k] as number[]).map(fix);
+          const r = this.exec(c as unknown as Command, snap);
+          cost += r.cost ?? 0;
+          if (r.id !== undefined) { made.push(r.id); id = r.id; }
+        }
+        return { ok: true, cost, id };
+      }
       case 'renameCity': {
         s.city.name = cmd.name.trim().slice(0, 40) || s.city.name;
         return { ok: true };
@@ -987,7 +1003,7 @@ export class Sim {
       const line = this.cache.lineById.get(t.lineId);
       if (!p || !line) continue;
       const leg = this.cache.patterns.get(t.lineId)![t.pattern].legs[t.leg];
-      out.push(p.x, p.y, p.angle, t.lineId, t.cars, loadOf(t) / trainCap(t, line.stock), ['run', 'dwell', 'hold', 'broken'].indexOf(t.state), leg.seg, t.id, leg.dir);
+      out.push(p.x, p.y, p.angle, t.lineId, t.cars, loadOf(t) / trainCap(t, line.stock), ['run', 'dwell', 'hold', 'broken'].indexOf(t.state), leg.seg, t.id, leg.dir, t.pos);
     }
     return Float32Array.from(out);
   }
@@ -1026,6 +1042,7 @@ export function describe(cmd: Command): string {
     case 'unlockRegion': return 'Unlock region';
     case 'settings': return 'Settings';
     case 'renameCity': return 'Rename city';
+    case 'batch': return cmd.label;
   }
 }
 

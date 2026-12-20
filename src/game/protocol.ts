@@ -1,0 +1,52 @@
+import type { Catchment } from '../sim/city';
+import type { Command, CommandResult, NewGameOptions } from '../sim/sim';
+import type { SaveFile } from '../sim/serialize';
+import type {
+  ActiveEvent, DayStats, District, GameMode, HistoryFrame, Line, Notice, Segment, Settings, Station, TrainState, TrainUpgrades,
+} from '../sim/types';
+
+export interface TrainView { id: number; lineId: number; pattern: number; state: TrainState; cars: number; up: TrainUpgrades; load: number; cap: number; odo: number }
+
+export interface InitView { seed: string; mode: GameMode; terrain: Uint8Array; zone: Uint8Array; district: Uint8Array; districts: District[] }
+
+export interface NetView {
+  stations: Station[]; segments: Segment[]; lines: Line[]; trains: TrainView[];
+  unlocks: string[]; settings: Settings; netVersion: number; undo: string | null; redo: string | null;
+  depotCapacity: number; maxCars: Record<number, number>;
+}
+
+export interface CityView { name: string; btype: Uint8Array; floors: Uint8Array; variant: Uint8Array; built: Uint16Array; regionUnlocked: boolean[]; cityVersion: number; changed: number[] }
+
+export interface InfoView {
+  today: DayStats; stats: DayStats[]; notices: Notice[]; events: ActiveEvent[]; debt: number;
+  waiting: Record<number, number>; boardings: Record<number, number>; crowd: Record<string, number>; segFlow: Record<number, number>;
+  headway: Record<string, number>; catchment: Record<number, Catchment>; population: number; jobs: number; coveredPop: number;
+  access: Float32Array; covered: Uint8Array; changes: { t: number; label: string }[];
+}
+
+export interface FrameView { time: number; money: number; trains: Float32Array; speed: number }
+
+export type ToWorker =
+  | { type: 'new'; opts: NewGameOptions }
+  | { type: 'load'; save: SaveFile }
+  | { type: 'cmd'; req: number; cmd: Command }
+  | { type: 'undo'; req: number }
+  | { type: 'redo'; req: number }
+  | { type: 'speed'; speed: number }
+  | { type: 'save'; req: number }
+  | { type: 'history'; req: number };
+
+export type FromWorker =
+  | { type: 'init'; init: InitView }
+  | { type: 'net'; net: NetView }
+  | { type: 'city'; city: CityView }
+  | { type: 'info'; info: InfoView }
+  | { type: 'frame'; frame: FrameView }
+  | { type: 'result'; req: number; res: CommandResult & { label?: string | null } }
+  | { type: 'saved'; req: number; save: SaveFile }
+  | { type: 'history'; req: number; frames: HistoryFrame[] }
+  | { type: 'error'; message: string };
+
+export const SPEEDS = [0, 1, 2, 5, 10];
+/** Game seconds per real second at 1x. */
+export const BASE_RATE = 120;

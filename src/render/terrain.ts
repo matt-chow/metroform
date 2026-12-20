@@ -1,0 +1,167 @@
+import * as THREE from 'three';
+import { MAP_SIZE, REGION_SIZE, REGIONS_PER_SIDE, T, type City } from '../sim/types';
+import { PAL, ZONE_TINT } from './palette';
+
+const PX = 8; // texture pixels per cell
+
+/** Paints the ground: land, soft-edged water and parks, street grid, locked regions. */
+export class Terrain {
+  canvas = document.createElement('canvas');
+  texture: THREE.CanvasTexture;
+  mesh: THREE.Mesh;
+  private water = document.createElement('canvas');
+
+  constructor() {
+    this.canvas.width = this.canvas.height = MAP_SIZE * PX;
+    this.water.width = this.water.height = MAP_SIZE * PX;
+    this.texture = new THREE.CanvasTexture(this.canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.anisotropy = 8;
+    const mat = new THREE.MeshStandardMaterial({ map: this.texture, roughness: 1, metalness: 0 });
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE), mat);
+    this.mesh.rotation.x = -Math.PI / 2;
+    this.mesh.position.set(MAP_SIZE / 2, 0, MAP_SIZE / 2);
+    this.mesh.receiveShadow = true;
+  }
+
+  draw(city: City) {
+    const N = MAP_SIZE;
+    const ctx = this.canvas.getContext('2d')!;
+    // base land per cell, painted small then scaled up smoothly for soft district blends
+    const small = document.createElement('canvas');
+    small.width = small.height = N;
+    const sctx = small.getContext('2d')!;
+    const img = sctx.createImageData(N, N);
+    for (let i = 0; i < N * N; i++) {
+      const x = i % N, y = Math.floor(i / N);
+      const locked = !city.regionUnlocked[Math.floor(y / REGION_SIZE) * REGIONS_PER_SIDE + Math.floor(x / REGION_SIZE)];
+      const base = locked ? PAL.landLocked : PAL.land;
+      const tint = ZONE_TINT[city.zone[i]] ?? ZONE_TINT[0];
+      const park = city.terrain[i] === T.PARK;
+      const c = park ? PAL.park : base;
+      const k = locked ? 0.4 : 1;
+      const grain = ((x * 73856093) ^ (y * 19349663)) & 3;
+      img.data[i * 4] = c[0] + (park ? 0 : tint[0] * k) + grain;
+      img.data[i * 4 + 1] = c[1] + (park ? 0 : tint[1] * k) + grain;
+      img.data[i * 4 + 2] = c[2] + (park ? 0 : tint[2] * k) + grain;
+      img.data[i * 4 + 3] = 255;
+    }
+    sctx.putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.filter = 'blur(3px)';
+    ctx.drawImage(small, 0, 0, N * PX, N * PX);
+    ctx.filter = 'none';
+
+    // streets between built-up blocks
+    ctx.strokeStyle = PAL.road;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let y = 1; y < N; y++) for (let x = 1; x < N; x++) {
+      const i = y * N + x;
+      if (city.terrain[i] !== T.LAND) continue;
+      const built = city.floors[i] > 0;
+      if (x % 2 === 0 && (built || city.floors[i - 1] > 0) && city.terrain[i - 1] === T.LAND) { ctx.moveTo(x * PX, y * PX); ctx.lineTo(x * PX, (y + 1) * PX); }
+      if (y % 2 === 0 && (built || city.floors[i - N] > 0) && city.terrain[i - N] === T.LAND) { ctx.moveTo(x * PX, y * PX); ctx.lineTo((x + 1) * PX, y * PX); }
+    }
+    ctx.stroke();
+
+    // water with blurred organic shoreline
+    const w = this.water.getContext('2d')!;
+    w.clearRect(0, 0, N * PX, N * PX);
+    w.fillStyle = '#fff';
+    for (let i = 0; i < N * N; i++) if (city.terrain[i] === T.WATER) w.fillRect((i % N) * PX - 1, Math.floor(i / N) * PX - 1, PX + 2, PX + 2);
+    const layer = (color: string, blur: number, alpha: number) => {
+      const tmp = document.createElement('canvas');
+      tmp.width = tmp.height = N * PX;
+      const t = tmp.getContext('2d')!;
+      t.filter = `blur(${blur}px)`;
+      t.drawImage(this.water, 0, 0);
+      t.filter = 'none';
+      t.globalCompositeOperation = 'source-in';
+      t.fillStyle = color;
+      t.fillRect(0, 0, N * PX, N * PX);
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(tmp, 0, 0);
+      ctx.globalAlpha = 1;
+    };
+    layer(PAL.waterEdge, 9, 0.9);
+    layer(PAL.water, 4, 1);
+    layer(PAL.water, 2, 1);
+
+    // locked regions: darken and outline
+    ctx.save();
+    for (let r = 0; r < REGIONS_PER_SIDE ** 2; r++) {
+      if (city.regionUnlocked[r]) continue;
+      const rx = (r % REGIONS_PER_SIDE) * REGION_SIZE * PX, ry = Math.floor(r / REGIONS_PER_SIDE) * REGION_SIZE * PX;
+      ctx.fillStyle = 'rgba(8, 10, 14, 0.5)';
+      ctx.fillRect(rx, ry, REGION_SIZE * PX, REGION_SIZE * PX);
+      ctx.strokeStyle = 'rgba(160, 170, 190, 0.07)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let k = -REGION_SIZE * PX; k < REGION_SIZE * PX; k += 22) { ctx.moveTo(rx + k, ry); ctx.lineTo(rx + k + REGION_SIZE * PX, ry + REGION_SIZE * PX); }
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(rx, ry, REGION_SIZE * PX, REGION_SIZE * PX);
+      ctx.clip();
+      ctx.beginPath();
+      for (let k = -REGION_SIZE * PX; k < REGION_SIZE * PX; k += 22) { ctx.moveTo(rx + k, ry); ctx.lineTo(rx + k + REGION_SIZE * PX, ry + REGION_SIZE * PX); }
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.strokeStyle = 'rgba(190, 200, 220, 0.16)';
+    ctx.setLineDash([10, 8]);
+    ctx.lineWidth = 2;
+    for (let r = 0; r < REGIONS_PER_SIDE ** 2; r++) {
+      if (!city.regionUnlocked[r]) continue;
+      const x0 = r % REGIONS_PER_SIDE, y0 = Math.floor(r / REGIONS_PER_SIDE);
+      const edge = (dx: number, dy: number) => {
+        const x = x0 + dx, y = y0 + dy;
+        return x < 0 || y < 0 || x >= REGIONS_PER_SIDE || y >= REGIONS_PER_SIDE || !city.regionUnlocked[y * REGIONS_PER_SIDE + x];
+      };
+      const S = REGION_SIZE * PX, X = x0 * S, Y = y0 * S;
+      ctx.beginPath();
+      if (edge(0, -1)) { ctx.moveTo(X, Y); ctx.lineTo(X + S, Y); }
+      if (edge(0, 1)) { ctx.moveTo(X, Y + S); ctx.lineTo(X + S, Y + S); }
+      if (edge(-1, 0)) { ctx.moveTo(X, Y); ctx.lineTo(X, Y + S); }
+      if (edge(1, 0)) { ctx.moveTo(X + S, Y); ctx.lineTo(X + S, Y + S); }
+      ctx.stroke();
+    }
+    ctx.restore();
+    this.texture.needsUpdate = true;
+  }
+}
+
+/** Translucent data layer drawn just above the ground. */
+export class OverlayLayer {
+  canvas = document.createElement('canvas');
+  texture: THREE.CanvasTexture;
+  mesh: THREE.Mesh;
+
+  constructor() {
+    this.canvas.width = this.canvas.height = MAP_SIZE;
+    this.texture = new THREE.CanvasTexture(this.canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.magFilter = THREE.LinearFilter;
+    const mat = new THREE.MeshBasicMaterial({ map: this.texture, transparent: true, depthWrite: false, opacity: 0.85 });
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE), mat);
+    this.mesh.rotation.x = -Math.PI / 2;
+    this.mesh.position.set(MAP_SIZE / 2, 0.03, MAP_SIZE / 2);
+    this.mesh.renderOrder = 2;
+    this.mesh.visible = false;
+  }
+
+  paint(fn: (i: number) => [number, number, number, number] | null) {
+    const ctx = this.canvas.getContext('2d')!;
+    const img = ctx.createImageData(MAP_SIZE, MAP_SIZE);
+    for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
+      const c = fn(i);
+      if (!c) continue;
+      img.data.set([c[0], c[1], c[2], c[3]], i * 4);
+    }
+    ctx.putImageData(img, 0, 0);
+    this.texture.needsUpdate = true;
+    this.mesh.visible = true;
+  }
+
+  hide() { this.mesh.visible = false; }
+}
