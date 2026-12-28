@@ -4,7 +4,7 @@ import { deserialize, serialize } from '../serialize';
 import { T, MAP_SIZE } from '../types';
 import { idx } from '../worldgen';
 import { octilinear, fillet } from '../geometry';
-import { loadOf, trainLen } from '../trains';
+import { loadOf, trainCap, trainLen } from '../trains';
 
 /** Find buildable land near (x, y). */
 function land(sim: Sim, x: number, y: number) {
@@ -96,7 +96,7 @@ describe('simulation', () => {
   it('respects train capacity', () => {
     const { sim } = starter('cap');
     sim.run(3 * 3600);
-    for (const t of sim.s.trains) expect(loadOf(t)).toBeLessThanOrEqual(t.cars * 110 + 1e-6);
+    for (const t of sim.s.trains) expect(loadOf(t)).toBeLessThanOrEqual(trainCap(t, 'light') + 1e-6);
   });
 
   it('round-trips through save files', () => {

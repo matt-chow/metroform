@@ -49,4 +49,4 @@ export type FromWorker =
 
 export const SPEEDS = [0, 1, 2, 5, 10];
 /** Game seconds per real second at 1x. */
-export const BASE_RATE = 120;
+export const BASE_RATE = 60;

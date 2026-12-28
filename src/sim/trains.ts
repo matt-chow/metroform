@@ -73,7 +73,7 @@ export function stepTrains(sim: Sim, dt: number) {
 
     // --- running
     const L = leg.length;
-    const vmax = Math.min(spec.vmax * (1 + 0.05 * t.up.speed), TRACK_SPEED[seg.tier]) * KMH;
+    const vmax = Math.min(spec.vmax * (1 + 0.1 * t.up.speed), TRACK_SPEED[seg.tier]) * KMH;
     const acc = spec.accel * (1 + 0.1 * t.up.accel) * MS2;
     const brk = spec.brake * (1 + 0.1 * t.up.accel) * MS2;
     const k = segKey(leg.seg, leg.dir);
