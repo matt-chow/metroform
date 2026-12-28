@@ -2,10 +2,11 @@ type RGB = readonly [number, number, number];
 const DARK = {
   bg: '#0c0f14',
   sea: '#0d1117',
-  land: [34, 40, 49] as RGB,
-  landLocked: [17, 20, 26] as RGB,
-  water: '#0f2433',
-  waterEdge: '#173548',
+  // neutral land against saturated blue water, so the two separate by hue and not just brightness
+  land: [40, 42, 46] as RGB,
+  landLocked: [22, 23, 26] as RGB,
+  water: '#0a2b4a',
+  waterEdge: '#174a73',
   park: [36, 56, 46] as RGB,
   road: 'rgba(58, 66, 80, 0.55)',
   lockShade: 'rgba(8, 10, 14, 0.5)',
