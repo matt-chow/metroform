@@ -110,6 +110,18 @@ describe('simulation', () => {
     expect(() => deserialize({ format: 'nope' })).toThrow();
   });
 
+  it('keeps at-grade track clear of buildings, and clears old saves on load', () => {
+    const { sim } = starter('clear');
+    sim.run(3 * 86400);
+    const blocked = [...sim.cache.blocked];
+    expect(blocked.length).toBeGreaterThan(10);
+    for (const i of blocked) expect(sim.s.city.floors[i]).toBe(0);
+    // a save from before the fix, with a building sitting on the track
+    const st = deserialize(JSON.parse(JSON.stringify(serialize(sim.s))));
+    st.city.btype[blocked[0]] = 1; st.city.floors[blocked[0]] = 5;
+    expect(new Sim(st).s.city.floors[blocked[0]]).toBe(0);
+  });
+
   it('supports undo and redo with refunds', () => {
     const { sim } = starter('undo');
     const money = sim.s.money;

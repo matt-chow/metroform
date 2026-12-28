@@ -126,7 +126,7 @@ export class MapRenderer {
     const { net, cache, info, init } = this.client.state;
     if (init !== this.lastInit) { this.lastInit = init; this.cityKey = -1; this.netKey = ''; this.fitCity(); }
     if (!net || !cache || this.history) return;
-    const key = `${net.netVersion}|${this.overlayMode}|${this.style.highlightLine}|${this.style.selectedStation}|${this.style.selectedSegment}|${this.overlayMode === 'crowding' || this.overlayMode === 'congestion' || this.overlayMode === 'none' ? Math.floor((info?.today.trips ?? 0) / 200) : ''}`;
+    const key = `${net.netVersion}|${this.overlayMode}|${this.style.highlightLine}|${this.style.selectedStation}|${this.style.selectedSegment}|${this.style.showCoverage}|${this.overlayMode === 'crowding' || this.overlayMode === 'congestion' || this.overlayMode === 'none' ? Math.floor((info?.today.trips ?? 0) / 200) : ''}`;
     if (key !== this.netKey) {
       this.netKey = key;
       this.rebuildNetwork();

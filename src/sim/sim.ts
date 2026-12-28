@@ -82,6 +82,8 @@ export class Sim {
   constructor(state: SimState) {
     this.s = state;
     this.rng = new Rng(state.rng);
+    // older versions let buildings grow over at-grade track; clear them on load
+    this.demolishCells([...buildCache(state).blocked]);
     this.rebuild();
   }
 
@@ -287,7 +289,7 @@ export class Sim {
 
   private hourTick() {
     const s = this.s;
-    const changed = growHour(s, this.rng, this.derived);
+    const changed = growHour(s, this.rng, this.derived, this.cache.blocked);
     for (const i of changed) this.changedCells.add(i);
     if (changed.length) this.cityVersion++;
     let reopened = false;

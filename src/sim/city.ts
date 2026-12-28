@@ -108,7 +108,7 @@ export function floorCap(city: City, i: number, zone: number, access: number): n
  * buildings densify toward a cap that rises with transit access, and old low-rise
  * lots near good stations redevelop. Returns the changed cell indices.
  */
-export function growHour(s: SimState, r: Rng, derived: CityDerived, samples = 700): number[] {
+export function growHour(s: SimState, r: Rng, derived: CityDerived, blocked: Set<number>, samples = 700): number[] {
   const city = s.city;
   const N = MAP_SIZE;
   const day = Math.floor(s.time / 86400);
@@ -121,7 +121,7 @@ export function growHour(s: SimState, r: Rng, derived: CityDerived, samples = 70
     const x = Math.floor(r.next() * N), y = Math.floor(r.next() * N);
     const i = idx(x, y);
     const zone = city.zone[i];
-    if (!zone || city.terrain[i] !== T.LAND) continue;
+    if (!zone || city.terrain[i] !== T.LAND || blocked.has(i)) continue;
     const a = derived.access[i];
     const unlocked = city.regionUnlocked[regionOf(x, y)];
     const satellite = city.districts[city.district[i]]?.satellite;

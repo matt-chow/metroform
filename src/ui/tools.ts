@@ -2,7 +2,7 @@ import type { Pt } from '../sim/geometry';
 import { estimateStation, estimateTrack, findSegment, segmentPath } from '../sim/net';
 import type { Command } from '../sim/sim';
 import { LINE_COLORS } from '../sim/sim';
-import { STOCK, type TrackKind } from '../sim/types';
+import { STOCK, WALK_RADIUS, type TrackKind } from '../sim/types';
 import type { GameClient } from '../game/client';
 import type { Blueprint } from '../render/network';
 import type { MapRenderer, Pick } from '../render/renderer';
@@ -53,6 +53,7 @@ export class ToolController {
   setTool(tool: ToolId) {
     this.set({ tool, draft: [], extend: null, estimate: null, waypoints: tool === 'waypoints' ? this.currentWaypoints() : [] });
     this.r.toolCapturesDrag = false;
+    this.r.setStyle({ showCoverage: tool === 'station' || tool === 'line' });
     this.preview();
   }
 
@@ -154,7 +155,7 @@ export class ToolController {
       if (!h) { this.r.drawPreview(null); this.set({ estimate: null }); return; }
       const p = this.snap(h);
       const e = this.stationEstimate(p.x, p.y, st.tool)!;
-      this.r.drawPreview({ color: '#f4f1ea', kind: st.level, paths: [], ghosts: [{ x: p.x, y: p.y, ok: !e.errors.length, junction: st.tool === 'junction' }] });
+      this.r.drawPreview({ color: '#f4f1ea', kind: st.level, paths: [], ghosts: [{ x: p.x, y: p.y, ok: !e.errors.length, junction: st.tool === 'junction', radius: st.tool === 'station' ? WALK_RADIUS[0] : 0 }] });
       this.set({ estimate: { cost: this.free() ? 0 : e.cost, errors: e.errors, warnings: e.warnings, label: st.tool === 'junction' ? 'Junction' : 'Station' } });
       return;
     }
@@ -193,7 +194,7 @@ export class ToolController {
       if ('id' in n) continue;
       const e = this.stationEstimate(n.x, n.y, st.tool === 'track' ? 'junction' : 'station')!;
       cost += e.cost; errors.push(...e.errors); warnings.push(...e.warnings);
-      ghosts.push({ x: n.x, y: n.y, ok: !e.errors.length, junction: st.tool === 'track' });
+      ghosts.push({ x: n.x, y: n.y, ok: !e.errors.length, junction: st.tool === 'track', radius: st.tool === 'line' ? WALK_RADIUS[0] : 0 });
     }
     for (let i = 1; i < nodes.length; i++) {
       const a = nodes[i - 1], b = nodes[i];

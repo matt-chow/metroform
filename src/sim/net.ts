@@ -13,6 +13,7 @@ export interface NetCache {
   patterns: Map<number, Pattern[]>; // by line id
   linesAt: Map<number, number[]>; // station -> line ids
   segLines: Map<number, number[]>; // segment -> line ids
+  blocked: Set<number>; // cells under at-grade track and stations, where nothing may be built
 }
 
 export function segmentPath(a: Pt, b: Pt, waypoints: Pt[], flip: boolean): Pt[] {
@@ -29,15 +30,22 @@ export function buildCache(s: Pick<SimState, 'stations' | 'segments' | 'lines'>)
   const lineById = new Map(s.lines.map((x) => [x.id, x]));
   const geom = new Map<number, Polyline>();
   const adj = new Map<number, Segment[]>();
-  for (const st of s.stations) adj.set(st.id, []);
+  const blocked = new Set<number>();
+  for (const st of s.stations) {
+    adj.set(st.id, []);
+    const x = Math.floor(st.x), y = Math.floor(st.y);
+    if (st.level === 'surface' && x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE) blocked.add(idx(x, y));
+  }
   for (const seg of s.segments) {
     const a = stationById.get(seg.a), b = stationById.get(seg.b);
     if (!a || !b) continue;
-    geom.set(seg.id, polyline(segmentPath(a, b, seg.waypoints, seg.flip)));
+    const path = segmentPath(a, b, seg.waypoints, seg.flip);
+    geom.set(seg.id, polyline(path));
+    if (seg.kind === 'surface') for (const i of cellsAlong(path)) blocked.add(i);
     adj.get(seg.a)!.push(seg);
     adj.get(seg.b)!.push(seg);
   }
-  const cache: NetCache = { geom, stationById, segById, lineById, adj, patterns: new Map(), linesAt: new Map(), segLines: new Map() };
+  const cache: NetCache = { geom, stationById, segById, lineById, adj, patterns: new Map(), linesAt: new Map(), segLines: new Map(), blocked };
   for (const line of s.lines) {
     const pats = linePatterns(cache, line);
     cache.patterns.set(line.id, pats);

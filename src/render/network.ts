@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { offsetPolyline, polyline, sampleAt, type Polyline, type Pt } from '../sim/geometry';
 import type { NetCache } from '../sim/net';
-import { MAP_SIZE, T, type City, type Segment, type Station, type TrackKind } from '../sim/types';
+import { MAP_SIZE, T, WALK_RADIUS, type City, type Segment, type Station, type TrackKind } from '../sim/types';
 import type { NetView } from '../game/protocol';
 import { PAL } from './palette';
 
@@ -67,6 +67,18 @@ function disc(r: number, color: string, x: number, y: number, z: number, order: 
   return m;
 }
 
+/** Walking catchment: a soft fill with a crisp edge. */
+function coverage(r: number, x: number, y: number, z: number, strong: boolean) {
+  const g = new THREE.Group();
+  g.add(disc(r, '#8fd6cf', x, y, z, 2, strong ? 0.16 : 0.07));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(r - (strong ? 0.12 : 0.07), r, 64), basic('#8fd6cf', { depthTest: false, opacity: strong ? 0.85 : 0.4 }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(x, y, z);
+  ring.renderOrder = 2;
+  g.add(ring);
+  return g;
+}
+
 function pill(len: number, r: number, color: string, opacity = 1) {
   const s = new THREE.Shape();
   const hl = len / 2;
@@ -84,13 +96,15 @@ export interface NetStyle {
   selectedSegment?: number | null;
   waiting?: Record<number, number>;
   capacity?: (st: Station) => number;
+  /** Draw every station's walking catchment (while building). */
+  showCoverage?: boolean;
 }
 
 export interface Blueprint {
   color: string;
   kind: TrackKind;
   paths: { pts: Pt[]; ok: boolean }[];
-  ghosts: { x: number; y: number; ok: boolean; junction?: boolean }[];
+  ghosts: { x: number; y: number; ok: boolean; junction?: boolean; radius?: number }[];
 }
 
 /** Track, line ribbons and station symbols. */
@@ -204,6 +218,7 @@ export class NetworkLayer {
         inner.add(halo);
       }
       if (sel) { const h = pill(len, 0.62, '#ffd28a', 0.5); h.renderOrder = 18; inner.add(h); }
+      if (sel || style.showCoverage) this.group.add(coverage(WALK_RADIUS[st.up.entrances], st.x, y - 0.03, st.y, sel));
       const ring = pill(len, lines.length > 1 ? 0.36 : 0.32, PAL.stationRing);
       ring.renderOrder = 20;
       const fill = pill(len, lines.length > 1 ? 0.25 : 0.21, closed ? '#6b717c' : st.level === 'tunnel' ? '#dfe6f2' : PAL.stationFill);
@@ -243,6 +258,7 @@ export class NetworkLayer {
     }
     for (const g of bp.ghosts) {
       const r = g.junction ? 0.2 : 0.32;
+      if (g.radius) this.preview.add(coverage(g.radius, g.x, y, g.y, true));
       this.preview.add(disc(r, g.ok ? '#11151b' : '#5a1f1f', g.x, y + 0.02, g.y, 26, 0.9));
       this.preview.add(disc(r * 0.66, g.ok ? '#f4f1ea' : '#ff6b6b', g.x, y + 0.02, g.y, 27, 0.75));
     }
