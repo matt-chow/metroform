@@ -4,6 +4,7 @@ import { deserialize, serialize } from '../serialize';
 import { T, MAP_SIZE } from '../types';
 import { idx } from '../worldgen';
 import { octilinear, fillet } from '../geometry';
+import { patternCycle } from '../net';
 import { loadOf, trainCap, trainLen } from '../trains';
 
 /** Find buildable land near (x, y). */
@@ -80,7 +81,7 @@ describe('simulation', () => {
       if (k % 10) continue;
       const by = new Map<string, { pos: number; len: number }[]>();
       for (const t of sim.s.trains) {
-        if (t.state === 'stored' || t.state === 'transfer') continue;
+        if (t.state === 'stored' || t.state === 'transfer' || t.state === 'dwell' || t.state === 'hold') continue; // platforms hold several
         const leg = sim.cache.patterns.get(t.lineId)![t.pattern].legs[t.leg];
         const key = `${leg.seg}:${leg.dir}`;
         if (!by.has(key)) by.set(key, []);
@@ -182,7 +183,13 @@ describe('simulation', () => {
     expect(r.error).toBeUndefined();
     expect(sim.s.lines.find((l) => l.id === lineId)!.stops).toEqual([ids[0], ids[1], r.id, ids[2], ids[3]]);
     expect(sim.s.segments.length).toBe(4);
+    // both halves count as their own sections for rolling stock
+    sim.s.unlocks.push('heavy');
+    for (const g of sim.s.segments) g.tier = 1;
+    for (const st of sim.s.stations) st.up.platformLen = 2;
+    expect(sim.apply({ type: 'setLineStock', id: lineId, stock: 'heavy' }).error).toBeUndefined();
     sim.run(3600);
+    expect(sim.undo()).toBe('Change rolling stock');
     expect(sim.undo()).toBe('Build infill station');
     expect(sim.s.lines.find((l) => l.id === lineId)!.stops).toEqual(ids);
   });
@@ -197,6 +204,14 @@ describe('simulation', () => {
     expect(pats.length).toBe(2);
     expect(pats[0].legs.some((l) => l.to === ids[1] && l.stop)).toBe(true);
     expect(pats[1].legs.some((l) => l.to === ids[1] && l.stop)).toBe(false);
+    // running through saves the braking and acceleration, not just the dwell
+    const line = sim.s.lines.find((l) => l.id === lineId)!;
+    expect(patternCycle(sim.cache, line, pats[0]) - patternCycle(sim.cache, line, pats[1])).toBeGreaterThan(2 * 35 + 20);
+    // new trains join with the upgrades the whole fleet has
+    const fleet = sim.s.trains.filter((t) => t.lineId === lineId);
+    expect(sim.apply({ type: 'upgradeTrains', ids: fleet.map((t) => t.id), key: 'speed' }).ok).toBe(true);
+    sim.apply({ type: 'buyTrains', lineId, count: 1 });
+    expect(sim.s.trains[sim.s.trains.length - 1].up.speed).toBe(1);
     expect(new Set(sim.s.trains.filter((t) => t.lineId === lineId).map((t) => t.pattern))).toEqual(new Set([0, 1]));
     const r = sim.apply({ type: 'createLine', stops: [ids[0], ids[1], ids[2]], kind: 'surface', loop: true });
     expect(r.error).toBeUndefined();

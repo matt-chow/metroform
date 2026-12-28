@@ -26,7 +26,8 @@ export function stepTrains(sim: Sim, dt: number) {
   }
   const leaderPos = (k: number, after: number, self: Train): Train | undefined => {
     let best: Train | undefined;
-    for (const o of occ.get(k) ?? []) if (o !== self && o.pos > after - 1e-6 && (!best || o.pos < best.pos) && !(o.pos === after && o.id > self.id)) best = o;
+    // trains at a platform are off the running track: arrivals take another platform or pass through
+    for (const o of occ.get(k) ?? []) if (o !== self && o.state !== 'dwell' && o.state !== 'hold' && o.pos > after - 1e-6 && (!best || o.pos < best.pos) && !(o.pos === after && o.id > self.id)) best = o;
     return best;
   };
 
@@ -81,11 +82,11 @@ export function stepTrains(sim: Sim, dt: number) {
     const stops = leg.stop && st.closedUntil <= s.time;
     let obstacle: number;
     const lead = leaderPos(k, t.pos, t);
+    const full = (atNode.get(leg.to) ?? 0) >= PLATFORMS[st.up.platforms];
     if (lead) obstacle = lead.pos - trainLen(lead) - margin;
-    else if (stops) {
-      const free = (atNode.get(leg.to) ?? 0) < PLATFORMS[st.up.platforms];
-      obstacle = free ? L : L - 0.5;
-    } else {
+    else if (full && (stops || st.kind === 'station')) obstacle = L - 0.5; // every platform track taken
+    else if (stops) obstacle = L;
+    else {
       const nl = pat.legs[(t.leg + 1) % pat.legs.length];
       const nk = segKey(nl.seg, nl.dir);
       const nlead = leaderPos(nk, 0, t);

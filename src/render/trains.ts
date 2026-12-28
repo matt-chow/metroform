@@ -41,14 +41,21 @@ export class TrainLayer {
     this.positions.clear();
     for (let i = 0; i + TRAIN_STRIDE <= cur.length; i += TRAIN_STRIDE) {
       const lineId = cur[i + 3], cars = cur[i + 4], state = cur[i + 6], seg = cur[i + 7], id = cur[i + 8], dir = cur[i + 9];
-      let pos = cur[i + 10];
-      const pi = prevById.get(id);
-      if (pi !== undefined && prev[pi + 7] === seg && prev[pi + 9] === dir) pos = prev[pi + 10] + (pos - prev[pi + 10]) * alpha;
+      const backSeg = cur[i + 11], backDir = cur[i + 12];
       const pl = cache.geom.get(seg);
       const line = lineById.get(lineId);
       if (!pl || !line) continue;
-      const level = cache.segById.get(seg)?.kind ?? 'surface';
-      const off = lineOffset(seg, lineId) + (dir > 0 ? 0.06 : -0.06);
+      // the track behind, unless the train just reversed on the same segment
+      const back = backSeg !== seg ? cache.geom.get(backSeg) : undefined;
+      let pos = cur[i + 10];
+      const pi = prevById.get(id);
+      if (pi !== undefined && prev[pi + 7] === seg && prev[pi + 9] === dir) pos = prev[pi + 10] + (pos - prev[pi + 10]) * alpha;
+      else if (pi !== undefined && back && prev[pi + 7] === backSeg && prev[pi + 9] === backDir) {
+        const from = prev[pi + 10] - back.length; // last frame's position, measured from the start of this leg
+        pos = from + (pos - from) * alpha;
+      }
+      const offOf = (sg: number, dr: number) => lineOffset(sg, lineId) + (dr > 0 ? 0.06 : -0.06);
+      const off = offOf(seg, dir), backOff = back ? offOf(backSeg, backDir) : off;
       const [w, h] = DIMS[line.stock];
       const t = trainById.get(id);
       const gen = t ? Object.values(t.up).reduce((a, b) => a + b, 0) : 0;
@@ -58,9 +65,12 @@ export class TrainLayer {
       if (dim) this.c.multiplyScalar(0.35);
       for (let k = 0; k < cars && n < this.cap; k++) {
         const s = pos - k * CAR - CAR / 2;
-        const d = dir > 0 ? s : pl.length - s;
-        const p = sampleAt(pl, Math.max(0, Math.min(pl.length, d)));
-        const ox = Math.sin(p.angle) * off, oz = -Math.cos(p.angle) * off;
+        // rear cars not yet off the previous leg are drawn on it
+        const onBack = s < 0 && back !== undefined;
+        const g = onBack ? back : pl, sd = onBack ? backDir : dir, u = onBack ? back.length + s : s, o = onBack ? backOff : off;
+        const level = cache.segById.get(onBack ? backSeg : seg)?.kind ?? 'surface';
+        const p = sampleAt(g, Math.max(0, Math.min(g.length, sd > 0 ? u : g.length - u)));
+        const ox = Math.sin(p.angle) * o, oz = -Math.cos(p.angle) * o;
         const x = p.x + ox, z = p.y + oz;
         if (k === 0) this.positions.set(id, { x, y: z });
         this.q.setFromAxisAngle(this.up, -p.angle);

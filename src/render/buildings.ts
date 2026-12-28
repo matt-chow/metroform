@@ -272,6 +272,8 @@ export class Buildings {
     this.geo.setAttribute('aBox', this.aBox);
     this.geo.setAttribute('aInfo', this.aInfo);
     this.geo.setAttribute('aColor', this.aColor);
+    // three.js caches the instance limit from the first upload; drop it so the bigger buffers draw in full
+    delete (this.geo as { _maxInstanceCount?: number })._maxInstanceCount;
     this.baseH = new Float32Array(this.cap);
     this.baseY = new Float32Array(this.cap);
     this.baseW = new Float32Array(this.cap);

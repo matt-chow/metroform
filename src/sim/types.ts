@@ -206,8 +206,8 @@ export interface StockSpec {
 
 export const STOCK: Record<StockId, StockSpec> = {
   light: { id: 'light', name: 'Light Metro', carCap: 70, minCars: 2, maxCars: 4, vmax: 60, accel: 1.2, brake: 1.3, carPrice: 0.6e6, opCostKm: 6, reliability: 900, minTrackTier: 0 },
-  heavy: { id: 'heavy', name: 'Heavy Metro', carCap: 190, minCars: 4, maxCars: 8, vmax: 80, accel: 1.0, brake: 1.1, carPrice: 1.0e6, opCostKm: 9, reliability: 1100, minTrackTier: 1, unlock: 'heavy' },
-  express: { id: 'express', name: 'Express', carCap: 140, minCars: 4, maxCars: 6, vmax: 110, accel: 0.9, brake: 1.0, carPrice: 1.5e6, opCostKm: 12, reliability: 1000, minTrackTier: 2, unlock: 'express' },
+  heavy: { id: 'heavy', name: 'Heavy Metro', carCap: 190, minCars: 4, maxCars: 8, vmax: 80, accel: 0.85, brake: 1.1, carPrice: 1.0e6, opCostKm: 9, reliability: 1100, minTrackTier: 1, unlock: 'heavy' },
+  express: { id: 'express', name: 'Express', carCap: 140, minCars: 4, maxCars: 6, vmax: 110, accel: 0.8, brake: 1.0, carPrice: 1.5e6, opCostKm: 12, reliability: 1000, minTrackTier: 2, unlock: 'express' },
 };
 
 export const PLATFORM_CARS = [4, 6, 8];

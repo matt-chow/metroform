@@ -49,7 +49,7 @@ export function buildRoutes(s: SimState, cache: NetCache, crowd: Map<string, num
       const times: number[] = [];
       let acc = 0;
       pat.legs.forEach((leg, li) => {
-        acc += legTime(cache, leg, line);
+        acc += legTime(cache, leg, line, pat.legs[(li - 1 + pat.legs.length) % pat.legs.length].stop);
         if (!leg.stop) return;
         const st = cache.stationById.get(leg.to);
         const sn = sIndex.get(leg.to);

@@ -53,7 +53,6 @@ export class ToolController {
   setTool(tool: ToolId) {
     this.set({ tool, draft: [], extend: null, estimate: null, waypoints: tool === 'waypoints' ? this.currentWaypoints() : [] });
     this.r.toolCapturesDrag = false;
-    this.r.setStyle({ showCoverage: tool === 'station' || tool === 'line' });
     this.preview();
   }
 
@@ -171,7 +170,7 @@ export class ToolController {
     const sandbox = this.client.state.init?.mode === 'sandbox';
     if (st.tool === 'station' || st.tool === 'junction') {
       if (!h) { this.r.drawPreview(null); this.set({ estimate: null }); return; }
-      const infill = st.tool === 'station' ? this.infillAt(this.r.pick(h.sx, h.sy)) : null;
+      const infill = st.tool === 'station' ? this.infillAt(this.r.pick(h.sx, h.sy, true)) : null;
       const p = infill ?? this.snap(h), level = infill?.level ?? st.level;
       const e = this.stationEstimate(p.x, p.y, st.tool, level)!;
       this.r.drawPreview({ color: '#f4f1ea', kind: level, paths: [], ghosts: [{ x: p.x, y: p.y, ok: !e.errors.length, junction: st.tool === 'junction', radius: st.tool === 'station' ? WALK_RADIUS[0] : 0 }] });
@@ -270,7 +269,8 @@ export class ToolController {
     switch (st.tool) {
       case 'select': this.clickSelect(p); break;
       case 'station': case 'junction': {
-        const infill = st.tool === 'station' ? this.infillAt(p) : null;
+        // a passing train would otherwise hide the track from the pick and build an unsplit station on it
+        const infill = st.tool === 'station' ? this.infillAt(this.r.pick(e.offsetX, e.offsetY, true)) : null;
         if (infill) { void this.run({ type: 'insertStation', seg: infill.seg, x: infill.x, y: infill.y }); break; }
         const q = this.snap(p);
         void this.run({ type: 'buildStation', x: q.x, y: q.y, level: st.level, kind: st.tool });

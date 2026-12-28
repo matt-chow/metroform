@@ -96,7 +96,7 @@ export interface NetStyle {
   selectedSegment?: number | null;
   waiting?: Record<number, number>;
   capacity?: (st: Station) => number;
-  /** Draw every station's walking catchment (while building). */
+  /** Draw every station's walking catchment (coverage overlay). */
   showCoverage?: boolean;
 }
 

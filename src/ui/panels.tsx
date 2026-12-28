@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
-  ACCESSIBLE_COST, DEPOT_COST, REGION_COST, REGION_POP, SEGMENT_UPGRADE_COST, STATION_UPGRADES, lineHasCBTC, trainUpgradeCost,
+  ACCESSIBLE_COST, DEPOT_COST, REGION_COST, REGION_POP, SEGMENT_UPGRADE_COST, STATION_UPGRADES, lineHasCBTC, trainUpgradeCost, fleetUpgrades,
 } from '../sim/net';
 import { LINE_COLORS, regionLabel, type Command } from '../sim/sim';
 import {
@@ -240,7 +240,7 @@ function LinePanel({ id, s, tools, free }: P & { id: number }) {
           <div><div className="u-name">Trains</div><div className="u-val">{trains.length} × {cars} cars · {num(cars * spec.carCap)} riders each</div></div>
           <div className="stepper">
             <button className="btn small" aria-label="Sell a train" disabled={trains.length <= 1} onClick={() => run({ type: 'sellTrain', id: trains[trains.length - 1].id })}>−</button>
-            <button className="btn small" aria-label="Buy a train" title={free ? undefined : money(cars * spec.carPrice)} onClick={() => run({ type: 'buyTrains', lineId: id, count: 1 })}>+</button>
+            <button className="btn small" aria-label="Buy a train" title={free ? undefined : money(cars * spec.carPrice + fleetUpgrades(trains, cars).cost)} onClick={() => run({ type: 'buyTrains', lineId: id, count: 1 })}>+</button>
           </div>
         </div>
         <div className="upgrade">

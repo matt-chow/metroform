@@ -1,6 +1,6 @@
 import { fillet, octilinear, polyline, Polyline, Pt } from './geometry';
 import { idx, regionOf } from './worldgen';
-import { City, Line, MAP_SIZE, Segment, SimState, Station, STOCK, T, TrackKind, KMH, TRACK_SPEED } from './types';
+import { City, Line, MAP_SIZE, Segment, SimState, Station, STOCK, T, TrackKind, KMH, TRACK_SPEED, Train } from './types';
 
 export interface Leg { seg: number; dir: 1 | -1; from: number; to: number; length: number; stop: boolean }
 export interface Pattern { legs: Leg[]; terminusLeg: number; key: string }
@@ -107,20 +107,20 @@ export function linePatterns(cache: NetCache, line: Line): Pattern[] {
 export const occKey = (lineId: number, pattern: number, leg: number) => `${lineId}.${pattern}.${leg}`;
 
 /** Estimated running time (s) for a leg at the given stock speed. */
-export function legTime(cache: NetCache, leg: Leg, line: Line): number {
+export function legTime(cache: NetCache, leg: Leg, line: Line, fromStop = true): number {
   const seg = cache.segById.get(leg.seg)!;
   const spec = STOCK[line.stock];
   const v = Math.min(spec.vmax, TRACK_SPEED[seg.tier]) * KMH;
   const a = spec.accel / 100;
-  // accelerate + cruise + brake approximation
-  const accelDist = (v * v) / a; // accel and brake phases together
-  if (leg.length < accelDist) return 2 * Math.sqrt(leg.length / a);
-  return leg.length / v + v / a;
+  // cruise, plus half the accel/brake loss for each end the train stops at (express runs through)
+  const ends = (fromStop ? 1 : 0) + (leg.stop ? 1 : 0);
+  if (ends === 2 && leg.length < (v * v) / a) return 2 * Math.sqrt(leg.length / a);
+  return leg.length / v + (ends * v) / (2 * a);
 }
 
 export function patternCycle(cache: NetCache, line: Line, p: Pattern): number {
   let t = 0;
-  for (const leg of p.legs) t += legTime(cache, leg, line) + (leg.stop ? 35 : 0);
+  p.legs.forEach((leg, i) => (t += legTime(cache, leg, line, p.legs[(i - 1 + p.legs.length) % p.legs.length].stop) + (leg.stop ? 35 : 0)));
   return t + 60; // terminus turnaround
 }
 
@@ -196,6 +196,17 @@ export const SEGMENT_UPGRADE_COST = { tier: [0, 0.35e6, 0.8e6], signal: [0, 0.25
 export const TRAIN_UPGRADE_COST = [0.25e6, 0.5e6, 0.9e6]; // per car, for level 1/2/3
 /** Cost per car of the next level; driverless conversion is far dearer. */
 export const trainUpgradeCost = (key: string, lvl: number) => TRAIN_UPGRADE_COST[lvl] * (key === 'automation' ? 3 : 1);
+
+/** Upgrades every train in the fleet has (a new train joins with these), and their price for one train. */
+export function fleetUpgrades(fleet: Pick<Train, 'up'>[], cars: number) {
+  const up = { speed: 0, accel: 0, doors: 0, comfort: 0, reliability: 0, efficiency: 0, automation: 0 } as Train['up'];
+  let cost = 0;
+  if (fleet.length) for (const k of Object.keys(up) as (keyof Train['up'])[]) {
+    up[k] = Math.min(...fleet.map((t) => t.up[k]));
+    for (let l = 0; l < up[k]; l++) cost += trainUpgradeCost(k, l) * cars;
+  }
+  return { up, cost };
+}
 
 /** Driverless trains need CBTC (moving block) on every section of their line. */
 export function lineHasCBTC(cache: NetCache, line: Line): boolean {

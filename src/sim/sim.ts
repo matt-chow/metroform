@@ -4,7 +4,7 @@ import { updateEvents } from './events';
 import { Pt, projectOnPolyline } from './geometry';
 import {
   ACCESSIBLE_COST, buildCache, DEPOT_COST, estimateStation, estimateTrack, findSegment, NetCache, patternCycle,
-  REGION_COST, REGION_POP, SEGMENT_UPGRADE_COST, segmentPath, STATION_UPGRADES, trainUpgradeCost, lineHasCBTC,
+  REGION_COST, REGION_POP, SEGMENT_UPGRADE_COST, segmentPath, STATION_UPGRADES, trainUpgradeCost, lineHasCBTC, fleetUpgrades,
 } from './net';
 import { stationName } from './names';
 import { Rng, seedRng } from './rng';
@@ -18,7 +18,7 @@ import { generateCity, idx, regionOf } from './worldgen';
 
 export const SAVE_VERSION = 1;
 export const LINE_COLORS = ['#f2a7a0', '#9fd4b0', '#94bdf0', '#f3d38a', '#c4b2f0', '#f0b3d2', '#8fd6cf', '#f4bf94', '#b6d687', '#a9b6fb', '#e8e3d3', '#f59fb6'];
-export const TRAIN_STRIDE = 11;
+export const TRAIN_STRIDE = 13;
 
 export type Command =
   | { type: 'buildStation'; x: number; y: number; level: TrackKind; kind: 'station' | 'junction' }
@@ -58,7 +58,6 @@ export const emptyDay = (day: number): DayStats => ({
   day, trips: 0, revenue: 0, costs: 0, funding: 0, balance: 0, population: 0, jobs: 0, avgJourney: 0, avgWait: 0, utilization: 0, gaveUp: 0, coverage: 0, stations: 0, trackKm: 0, trains: 0,
 });
 const defaultStationUp = (): StationUpgrades => ({ platformLen: 0, platforms: 0, entrances: 0, accessible: false, interchange: 0, depot: false });
-const defaultTrainUp = (): TrainUpgrades => ({ speed: 0, accel: 0, doors: 0, comfort: 0, reliability: 0, efficiency: 0, automation: 0 });
 
 export interface NewGameOptions { seed: string; mode: GameMode; cityName?: string }
 
@@ -1048,10 +1047,12 @@ export class Sim {
     const spec = STOCK[line.stock];
     if (this.s.trains.length + count > this.depotCapacity()) throw new Error(`Depot capacity is ${this.depotCapacity()} trains: add a maintenance depot to a station`);
     const cars = Math.max(spec.minCars, Math.min(spec.maxCars, this.maxCars(line), spec.minCars + 1));
-    const cost = cars * spec.carPrice * count;
+    // new trains match the upgrades the whole fleet already has, paid at the usual upgrade prices
+    const { up, cost: upCost } = fleetUpgrades(this.s.trains.filter((t) => t.lineId === line.id), cars);
+    const cost = (cars * spec.carPrice + upCost) * count;
     this.pay(cost);
     for (let i = 0; i < count; i++) {
-      this.s.trains.push({ id: this.s.nextId++, lineId: line.id, pattern: this.pickPattern(line), leg: 0, pos: 0, v: 0, state: 'stored', timer: 0, cars, up: defaultTrainUp(), load: {}, odo: 0 });
+      this.s.trains.push({ id: this.s.nextId++, lineId: line.id, pattern: this.pickPattern(line), leg: 0, pos: 0, v: 0, state: 'stored', timer: 0, cars, up: { ...up }, load: {}, odo: 0 });
     }
     this.netDirty = true;
     return cost;
@@ -1098,8 +1099,10 @@ export class Sim {
       const p = this.trainPos(t);
       const line = this.cache.lineById.get(t.lineId);
       if (!p || !line) continue;
-      const leg = this.cache.patterns.get(t.lineId)![t.pattern].legs[t.leg];
-      out.push(p.x, p.y, p.angle, t.lineId, t.cars, loadOf(t) / trainCap(t, line.stock), ['run', 'dwell', 'hold', 'broken'].indexOf(t.state), leg.seg, t.id, leg.dir, t.pos);
+      const legs = this.cache.patterns.get(t.lineId)![t.pattern].legs;
+      const leg = legs[t.leg], back = legs[(t.leg - 1 + legs.length) % legs.length];
+      // the previous leg lets the renderer draw rear cars still on the track behind
+      out.push(p.x, p.y, p.angle, t.lineId, t.cars, loadOf(t) / trainCap(t, line.stock), ['run', 'dwell', 'hold', 'broken'].indexOf(t.state), leg.seg, t.id, leg.dir, t.pos, back.seg, back.dir);
     }
     return Float32Array.from(out);
   }

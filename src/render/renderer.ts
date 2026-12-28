@@ -126,7 +126,7 @@ export class MapRenderer {
     const { net, cache, info, init } = this.client.state;
     if (init !== this.lastInit) { this.lastInit = init; this.cityKey = -1; this.netKey = ''; this.fitCity(); }
     if (!net || !cache || this.history) return;
-    const key = `${net.netVersion}|${this.overlayMode}|${this.style.highlightLine}|${this.style.selectedStation}|${this.style.selectedSegment}|${this.style.showCoverage}|${this.overlayMode === 'crowding' || this.overlayMode === 'congestion' || this.overlayMode === 'none' ? Math.floor((info?.today.trips ?? 0) / 200) : ''}`;
+    const key = `${net.netVersion}|${this.overlayMode}|${this.style.highlightLine}|${this.style.selectedStation}|${this.style.selectedSegment}|${this.overlayMode === 'crowding' || this.overlayMode === 'congestion' || this.overlayMode === 'none' ? Math.floor((info?.today.trips ?? 0) / 200) : ''}`;
     if (key !== this.netKey) {
       this.netKey = key;
       this.rebuildNetwork();
@@ -142,7 +142,7 @@ export class MapRenderer {
   rebuildNetwork() {
     const { net, cache, info } = this.client.state;
     if (!net || !cache) return;
-    const style: NetStyle = { ...this.style, waiting: info?.waiting, capacity: (st: Station) => 900 * [1, 1.6, 2.2][st.up.platforms] * [1, 1.3, 1.6][st.up.entrances] };
+    const style: NetStyle = { ...this.style, showCoverage: this.overlayMode === 'coverage', waiting: info?.waiting, capacity: (st: Station) => 900 * [1, 1.6, 2.2][st.up.platforms] * [1, 1.3, 1.6][st.up.entrances] };
     if (this.overlayMode === 'crowding' && info) {
       style.colorFor = (segId, lineId) => {
         let worst = -1;
@@ -299,7 +299,7 @@ export class MapRenderer {
     return { x: (v.x + 1) / 2 * this.host.clientWidth, y: (1 - v.y) / 2 * this.host.clientHeight };
   }
 
-  pick(sx: number, sy: number): Pick {
+  pick(sx: number, sy: number, skipTrains = false): Pick {
     const p = this.screenToWorld(sx, sy);
     const net = this.history ? this.history.frame.network : this.client.state.net;
     const cache = this.history ? this.history.cache : this.client.state.cache;
@@ -312,7 +312,7 @@ export class MapRenderer {
         if (d < bd) { bd = d; best = { kind: 'station', id: st.id, x: st.x, y: st.y }; }
       }
       if (best) return best;
-      if (!this.history) for (const [id, tp] of this.trains.positions) {
+      if (!this.history && !skipTrains) for (const [id, tp] of this.trains.positions) {
         if (Math.hypot(tp.x - p.x, tp.y - p.y) < tol) return { kind: 'train', id, x: p.x, y: p.y };
       }
       bd = tol;
