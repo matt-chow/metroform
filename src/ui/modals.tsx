@@ -288,7 +288,7 @@ export function NewGame({ onStart, onContinue, onLoadFile, canClose, onClose, la
       <div className="title-card panel">
         <div className="brand">
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 22 L13 15 L19 15 L26 8" stroke="#94bdf0" strokeWidth="3.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /><path d="M6 10 L12 16 L12 26" stroke="#f2a7a0" strokeWidth="3.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /><circle cx="12.5" cy="15.5" r="3.6" fill="#f4f1ea" stroke="#11151b" strokeWidth="1.6" /></svg>
-          <div><h1>Metroform</h1><p>Build the metro. The city follows.</p></div>
+          <div><h1>Metroform</h1></div>
         </div>
         {latest && (
           <button className="continue" onClick={onContinue}>
