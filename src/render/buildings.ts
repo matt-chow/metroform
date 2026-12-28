@@ -89,6 +89,10 @@ function patch(mat: THREE.Material, withFrag: boolean, uniforms?: Record<string,
   };
 }
 
+const ROLE_NORMAL = 0, ROLE_OLD = 1, ROLE_REBUILD = 2;
+const BUILD_DUR = 3200, REBUILD_DUR = 6500; // ms
+const DEMOLISH = 0.32, RISE = 0.42; // rebuild timeline: old one gone by DEMOLISH, new one starts at RISE
+
 interface Box { x: number; y: number; z: number; w: number; h: number; d: number; floors: number; type: number }
 
 /** Architectural massing for one lot. Deterministic from variant. */
@@ -97,46 +101,122 @@ export function massing(x: number, y: number, type: number, floors: number, v: n
   const H = floors * FLOOR_H + 0.04;
   const jx = ((v & 7) / 7 - 0.5) * 0.08, jz = (((v >> 3) & 7) / 7 - 0.5) * 0.08;
   const swap = (v >> 6) & 1;
+  const style = (n: number) => ((v * 73 + 19) % 251) % n; // architectural style, decorrelated from the jitter bits
   const add = (ox: number, oz: number, w: number, d: number, y0: number, h: number, f: number, t = type) =>
     out.push({ x: cx + ox, y: y0, z: cz + oz, w: swap ? d : w, h, d: swap ? w : d, floors: Math.max(1, f), type: t });
+  const pod = 2 * FLOOR_H + 0.04;
+  /** Tower rising from y0 in tiers that narrow by `shrink`, sharing floors by `split`. */
+  const tiers = (ox: number, oz: number, w: number, d: number, y0: number, f: number, split: number[], shrink: number) => {
+    const total = f * FLOOR_H + 0.04;
+    let yy = y0, ww = w, dd = d;
+    split.forEach((share, k) => {
+      const h = k === split.length - 1 ? y0 + total - yy : total * share;
+      add(ox, oz, ww, dd, yy, h, Math.round(f * share));
+      yy += h; ww *= shrink; dd *= shrink;
+    });
+    return yy;
+  };
+  const spire = (ox: number, oz: number, top: number, len: number) => add(ox, oz, 0.05, 0.05, top, len, 1, Z.NONE);
   switch (type) {
     case Z.RES:
       if (floors <= 2) {
-        if (v & 1) { add(-0.2, -0.12 + jz, 0.36, 0.42, 0, H, floors); add(0.2, 0.14 + jz, 0.34, 0.38, 0, H * 0.9, floors); }
-        else add(jx, jz, 0.56, 0.5, 0, H, floors);
+        switch (style(3)) {
+          case 0: add(-0.2, -0.12 + jz, 0.36, 0.42, 0, H, floors); add(0.2, 0.14 + jz, 0.34, 0.38, 0, H * 0.9, floors); break;
+          case 1: for (let k = -1; k <= 1; k++) add(k * 0.27, jz, 0.24, 0.5, 0, H * (1 - 0.08 * Math.abs(k)), floors); break; // terrace row
+          default: add(jx, jz, 0.56, 0.5, 0, H, floors);
+        }
       } else if (floors <= 9) {
-        if ((v >> 2) & 1) { add(jx, -0.2, 0.82, 0.32, 0, H, floors); add(jx, 0.22, 0.82, 0.3, 0, H * 0.8, Math.round(floors * 0.8)); }
-        else add(jx, jz, 0.8, 0.6, 0, H, floors);
+        switch (style(4)) {
+          case 0: add(jx, -0.2, 0.82, 0.32, 0, H, floors); add(jx, 0.22, 0.82, 0.3, 0, H * 0.8, Math.round(floors * 0.8)); break;
+          case 1: // U-shaped courtyard block
+            add(0, -0.28, 0.86, 0.26, 0, H, floors);
+            add(-0.3, 0.12, 0.26, 0.54, 0, H * 0.85, Math.round(floors * 0.85));
+            add(0.3, 0.12, 0.26, 0.54, 0, H * 0.85, Math.round(floors * 0.85));
+            break;
+          case 2: // stepped mid-rise
+            add(jx, -0.14, 0.82, 0.5, 0, H, floors);
+            add(jx, 0.27, 0.82, 0.3, 0, H * 0.55, Math.round(floors * 0.55));
+            break;
+          default: add(jx, jz, 0.8, 0.6, 0, H, floors);
+        }
       } else {
-        const pod = 2 * FLOOR_H + 0.04;
-        add(0, 0, 0.86, 0.86, 0, pod, 2, Z.COM);
-        add(jx, jz, 0.52, 0.52, pod, H - pod, floors - 2);
+        switch (style(5)) {
+          case 0: add(0, 0, 0.86, 0.86, 0, pod, 2, Z.COM); add(jx, jz, 0.52, 0.52, pod, H - pod, floors - 2); break;
+          case 1: add(0, 0, 0.9, 0.9, 0, pod, 2, Z.COM); add(jx, 0, 0.74, 0.36, pod, H - pod, floors - 2); break; // slab tower
+          case 2: // twin towers on a shared podium
+            add(0, 0, 0.9, 0.9, 0, pod, 2, Z.COM);
+            add(-0.21, -0.2, 0.36, 0.36, pod, H - pod, floors - 2);
+            add(0.21, 0.2, 0.36, 0.36, pod, (H - pod) * 0.78, Math.round((floors - 2) * 0.78));
+            break;
+          case 3: // cross-plan point block
+            add(jx, jz, 0.7, 0.3, 0, H, floors);
+            add(jx, jz, 0.3, 0.7, 0, H * 0.94, Math.round(floors * 0.94));
+            break;
+          default: add(0, 0, 0.86, 0.86, 0, pod, 2, Z.COM); tiers(jx, jz, 0.62, 0.62, pod, floors - 2, [0.6, 0.25, 0.15], 0.82);
+        }
       }
       break;
     case Z.OFF:
-      if (floors < 6) add(jx, jz, 0.8, 0.72, 0, H, floors);
-      else {
-        const pod = 2 * FLOOR_H + 0.04;
-        add(0, 0, 0.88, 0.88, 0, pod, 2, Z.COM);
-        if (floors >= 14) {
-          const lower = (H - pod) * 0.72;
-          add(jx, jz, 0.6, 0.6, pod, lower, Math.round((floors - 2) * 0.72));
-          add(jx, jz, 0.42, 0.42, pod + lower, H - pod - lower, Math.round((floors - 2) * 0.28));
-        } else add(jx, jz, 0.62, 0.62, pod, H - pod, floors - 2);
+      if (floors < 6) {
+        if (style(2)) { add(0, -0.18, 0.86, 0.46, 0, H, floors); add(-0.24, 0.24, 0.38, 0.38, 0, H * 0.7, Math.round(floors * 0.7)); }
+        else add(jx, jz, 0.8, 0.72, 0, H, floors);
+        break;
+      }
+      add(0, 0, 0.9, 0.9, 0, pod, 2, Z.COM);
+      if (floors < 14) { add(jx, jz, 0.62, 0.62, pod, H - pod, floors - 2); break; }
+      switch (style(6)) {
+        case 0: tiers(jx, jz, 0.6, 0.6, pod, floors - 2, [0.72, 0.28], 0.7); break; // setback
+        case 1: spire(jx, jz, tiers(jx, jz, 0.5, 0.5, pod, floors - 2, [0.8, 0.2], 0.72), 0.9); break; // slim tower with spire
+        case 2: // twin towers
+          add(-0.2, 0, 0.34, 0.5, pod, H - pod, floors - 2);
+          add(0.22, 0, 0.32, 0.46, pod, (H - pod) * 0.85, Math.round((floors - 2) * 0.85));
+          break;
+        case 3: add(jx, 0, 0.78, 0.42, pod, H - pod, floors - 2); break; // wide slab
+        case 4: spire(jx, jz, tiers(jx, jz, 0.68, 0.68, pod, floors - 2, [0.4, 0.3, 0.2, 0.1], 0.82), 0.5); break; // tapered supertall
+        default: // offset-core tower with a lower wing
+          add(-0.12, -0.12, 0.56, 0.56, pod, H - pod, floors - 2);
+          add(0.22, 0.22, 0.4, 0.4, pod, (H - pod) * 0.45, Math.round((floors - 2) * 0.45));
       }
       break;
     case Z.COM:
-      add(jx * 0.5, jz * 0.5, 0.86, 0.72, 0, H, floors);
+      switch (style(4)) {
+        case 0: add(jx * 0.5, jz * 0.5, 0.86, 0.72, 0, H, floors); break;
+        case 1: add(0, 0, 0.94, 0.9, 0, H * 0.7, Math.max(1, floors - 1)); add(jx, jz, 0.5, 0.46, H * 0.7, H * 0.3 + 0.04, 1); break; // mall
+        case 2: add(0, -0.2, 0.86, 0.42, 0, H, floors); add(-0.22, 0.22, 0.42, 0.4, 0, H * 0.8, Math.round(floors * 0.8)); break;
+        default: for (let k = -1; k <= 1; k++) add(k * 0.28, jz, 0.26, 0.72, 0, H * (0.85 + 0.15 * ((v >> (k + 2)) & 1)), floors); // shopfronts
+      }
       break;
     case Z.IND:
-      add(jx * 0.5, 0, 0.9, 0.74, 0, H, floors);
-      if ((v & 3) === 0) add(0.32, 0.26, 0.11, 0.11, 0, H + 0.45, 1);
+      switch (style(3)) {
+        case 0: add(jx * 0.5, 0, 0.9, 0.74, 0, H, floors); if ((v & 3) === 0) add(0.32, 0.26, 0.11, 0.11, 0, H + 0.45, 1); break;
+        case 1: for (let k = -1; k <= 1; k++) add(k * 0.29, 0, 0.27, 0.8, 0, H * (1 - 0.12 * (k + 1)), floors); break; // sawtooth sheds
+        default: // shed with silos
+          add(-0.16, 0, 0.56, 0.8, 0, H, floors);
+          add(0.3, -0.18, 0.24, 0.24, 0, H + 0.3, 1);
+          add(0.3, 0.18, 0.24, 0.24, 0, H + 0.2, 1);
+      }
       break;
     case Z.UNI:
-      add(0, -0.24, 0.84, 0.34, 0, H, floors);
-      add(-0.24, 0.16, 0.34, 0.5, 0, H * 0.85, Math.max(1, floors - 1));
+      switch ((v >> 1) & 3) {
+        case 0: // L-shaped wing
+          add(0, -0.24, 0.84, 0.34, 0, H, floors);
+          add(-0.24, 0.16, 0.34, 0.5, 0, H * 0.85, Math.max(1, floors - 1));
+          break;
+        case 1: // single lecture hall
+          add(jx, jz, 0.78, 0.6, 0, H, floors);
+          break;
+        case 2: // two parallel bars around a lawn
+          add(0, -0.25, 0.82, 0.28, 0, H, floors);
+          add(0, 0.25, 0.82, 0.28, 0, H * 0.8, Math.max(1, floors - 1));
+          break;
+        default: // hall with a bell tower
+          add(0, 0.08, 0.82, 0.54, 0, H * 0.8, Math.max(1, floors - 1));
+          add(0.27, -0.3, 0.16, 0.16, 0, H + 0.3, floors + 2);
+      }
       break;
     case Z.ENT:
+      if (floors >= 10 && style(2)) { add(0, 0, 0.9, 0.9, 0, pod * 1.5, 3, Z.ENT); add(jx, jz, 0.5, 0.5, pod * 1.5, H - pod * 1.5, floors - 3, Z.RES); break; } // hotel tower
+      if (style(2)) { add(0, 0, 0.94, 0.94, 0, H * 0.5, Math.max(1, floors - 1)); add(0, 0, 0.7, 0.7, H * 0.5, H * 0.2, 1); break; } // arena
       add(0, 0, 0.88, 0.8, 0, H * 0.75, Math.max(1, floors - 1));
       add(0, 0, 0.5, 0.46, H * 0.75, H * 0.25 + 0.06, 1);
       break;
@@ -156,9 +236,13 @@ export class Buildings {
   private aColor!: THREE.InstancedBufferAttribute;
   private baseH = new Float32Array(0);
   private baseY = new Float32Array(0);
+  private baseW = new Float32Array(0);
+  private baseD = new Float32Array(0);
   private instCell = new Int32Array(0);
+  private instRole = new Uint8Array(0);
   private shown = new Uint8Array(MAP_SIZE * MAP_SIZE); // floors currently displayed per cell
-  private anim = new Map<number, { t0: number; from: number }>();
+  private shownType = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  private anim = new Map<number, { t0: number; oldType: number; oldFloors: number }>();
   uniforms = { uLit: { value: [0, 0, 0, 0, 0, 0, 0] }, uWindow: { value: 1 } };
 
   constructor() {
@@ -190,26 +274,40 @@ export class Buildings {
     this.geo.setAttribute('aColor', this.aColor);
     this.baseH = new Float32Array(this.cap);
     this.baseY = new Float32Array(this.cap);
+    this.baseW = new Float32Array(this.cap);
+    this.baseD = new Float32Array(this.cap);
     this.instCell = new Int32Array(this.cap);
+    this.instRole = new Uint8Array(this.cap);
   }
 
   /** Rebuild all instances; cells listed in `changed` animate their growth. */
   build(btype: Uint8Array, floors: Uint8Array, variant: Uint8Array, changed: number[] | null, now: number) {
     if (changed) {
       for (const i of changed) {
-        const was = this.shown[i];
-        if (floors[i] > was || (floors[i] && btype[i] !== 0 && was === 0)) this.anim.set(i, { t0: now, from: was && floors[i] ? was / floors[i] : 0.02 });
+        const was = this.shown[i], wasType = this.shownType[i];
+        if (!floors[i] || !btype[i]) continue;
+        const prev = this.anim.get(i);
+        if (!was || !wasType || (prev && !prev.oldFloors)) this.anim.set(i, { t0: prev?.t0 ?? now, oldType: 0, oldFloors: 0 }); // still rising: keep rising
+        // taller or different building: the old structure comes down first (keep the original if already mid-demolition)
+        else if (floors[i] > was || btype[i] !== wasType) this.anim.set(i, prev?.oldFloors ? { ...prev, t0: Math.max(prev.t0, now - DEMOLISH * REBUILD_DUR) } : { t0: now, oldType: wasType, oldFloors: was });
       }
     } else this.anim.clear();
     const boxes: Box[] = [];
     const cells: number[] = [];
+    const roles: number[] = [];
     const col = new THREE.Color();
+    const push = (i: number, type: number, f: number, role: number) => {
+      const n0 = boxes.length;
+      massing(i % MAP_SIZE, Math.floor(i / MAP_SIZE), type, f, variant[i], boxes);
+      for (let k = n0; k < boxes.length; k++) { cells.push(i); roles.push(role); }
+    };
     for (let i = 0; i < floors.length; i++) {
       this.shown[i] = floors[i];
+      this.shownType[i] = btype[i];
+      const a = this.anim.get(i);
+      if (a?.oldFloors) push(i, a.oldType, a.oldFloors, ROLE_OLD);
       if (!floors[i] || !btype[i]) continue;
-      const n0 = boxes.length;
-      massing(i % MAP_SIZE, Math.floor(i / MAP_SIZE), btype[i], floors[i], variant[i], boxes);
-      for (let k = n0; k < boxes.length; k++) cells.push(i);
+      push(i, btype[i], floors[i], a?.oldFloors ? ROLE_REBUILD : ROLE_NORMAL);
     }
     this.ensure(boxes.length);
     const o = this.aOffset.array as Float32Array, b = this.aBox.array as Float32Array, inf = this.aInfo.array as Float32Array, c = this.aColor.array as Float32Array;
@@ -221,31 +319,41 @@ export class Buildings {
       col.set(BUILDING_COLORS[bx.type] ?? BUILDING_COLORS[0]);
       const j = ((variant[cell] * 37) % 17) / 17 - 0.5;
       col.offsetHSL(j * 0.03, j * 0.05, j * 0.07);
+      if (roles[k] === ROLE_OLD) col.multiplyScalar(0.8); // weathered, about to come down
       c[k * 3] = col.r; c[k * 3 + 1] = col.g; c[k * 3 + 2] = col.b;
-      this.baseH[k] = bx.h; this.baseY[k] = bx.y; this.instCell[k] = cell;
+      this.baseH[k] = bx.h; this.baseY[k] = bx.y; this.baseW[k] = bx.w; this.baseD[k] = bx.d;
+      this.instCell[k] = cell; this.instRole[k] = roles[k];
     });
     this.geo.instanceCount = boxes.length;
     for (const a of [this.aOffset, this.aBox, this.aInfo, this.aColor]) a.needsUpdate = true;
     this.animate(now, true);
   }
 
-  /** Grow newly built or densified buildings. */
+  /**
+   * New lots rise from the ground. Upgrades and redevelopment play in two acts:
+   * the old structure sinks away, a foundation slab sits briefly, then the new building rises.
+   */
   animate(now: number, force = false) {
     if (!this.anim.size && !force) return;
     const o = this.aOffset.array as Float32Array, b = this.aBox.array as Float32Array;
-    const DUR = 1800;
-    const done: number[] = [];
+    const done = new Set<number>();
     const n = this.geo.instanceCount;
+    const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
     for (let k = 0; k < n; k++) {
-      const a = this.anim.get(this.instCell[k]);
-      let f = 1;
+      const cell = this.instCell[k], role = this.instRole[k];
+      const a = this.anim.get(cell);
+      let f = 1, gone = false;
       if (a) {
-        const t = Math.min(1, (now - a.t0) / DUR);
-        const e = 1 - Math.pow(1 - t, 3);
-        f = a.from + (1 - a.from) * e;
-        if (t >= 1) done.push(this.instCell[k]);
-      }
-      b[k * 3 + 1] = Math.max(0.02, this.baseH[k] * f);
+        const rebuild = a.oldFloors > 0;
+        const t = Math.min(1, (now - a.t0) / (rebuild ? REBUILD_DUR : BUILD_DUR));
+        if (t >= 1) done.add(cell);
+        if (!rebuild) f = 0.02 + 0.98 * easeOut(t);
+        else if (role === ROLE_OLD) { const d = Math.min(1, t / DEMOLISH); f = 1 - d * d * d; gone = d >= 1; }
+        else f = t < RISE ? 0 : 0.02 + 0.98 * easeOut((t - RISE) / (1 - RISE));
+      } else if (role === ROLE_OLD) gone = true; // finished demolition left in the buffer until the next rebuild
+      b[k * 3] = gone ? 0 : this.baseW[k];
+      b[k * 3 + 2] = gone ? 0 : this.baseD[k];
+      b[k * 3 + 1] = gone ? 0 : Math.max(0.02, this.baseH[k] * f);
       o[k * 3 + 1] = this.baseY[k] * f;
     }
     for (const c of done) this.anim.delete(c);

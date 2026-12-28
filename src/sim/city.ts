@@ -93,9 +93,9 @@ export function floorCap(city: City, i: number, zone: number, access: number): n
   for (const d of city.districts) if (d.satellite) central = Math.max(central, 0.35 * Math.max(0, 1 - Math.hypot(x - d.x, y - d.y) / 10));
   const v = city.variant[i] / 255;
   switch (zone) {
-    case Z.RES: return Math.round(2 + 4 * v + 18 * access + 14 * central);
+    case Z.RES: return Math.round(2 + 4 * v + 18 * access + 22 * central * central + 8 * central);
     case Z.COM: return Math.round(2 + 3 * v + 12 * access + 14 * central);
-    case Z.OFF: return Math.round(4 + 6 * v + 22 * access + 32 * central);
+    case Z.OFF: return Math.round(4 + 10 * v + 24 * access + 40 * central * central + 16 * central);
     case Z.IND: return Math.round(1 + 2 * v + 2 * access);
     case Z.UNI: return Math.round(4 + 4 * v + 4 * access);
     case Z.ENT: return Math.round(3 + 3 * v + 8 * access + 6 * central);
@@ -144,7 +144,7 @@ export function growHour(s: SimState, r: Rng, derived: CityDerived, blocked: Set
       }
       continue;
     }
-    const cap = Math.min(70, floorCap(city, i, b, a));
+    const cap = Math.min(96, floorCap(city, i, b, a));
     const f = city.floors[i];
     if (f < cap) {
       if (r.next() < 0.035 * (1 + 2.5 * a) * bal * regionMult * modeBoost) {
