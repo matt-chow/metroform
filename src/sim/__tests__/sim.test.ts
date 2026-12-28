@@ -153,6 +153,20 @@ describe('simulation', () => {
     sim.run(3600);
   });
 
+  it('adds an infill station to every line on the track', () => {
+    const { sim, ids, lineId } = starter('infill');
+    const seg = sim.s.segments.find((g) => (g.a === ids[1] && g.b === ids[2]) || (g.a === ids[2] && g.b === ids[1]))!;
+    const pl = sim.cache.geom.get(seg.id)!;
+    const mid = pl.pts[Math.floor(pl.pts.length / 2)];
+    const r = sim.apply({ type: 'insertStation', seg: seg.id, x: mid.x + 0.3, y: mid.y });
+    expect(r.error).toBeUndefined();
+    expect(sim.s.lines.find((l) => l.id === lineId)!.stops).toEqual([ids[0], ids[1], r.id, ids[2], ids[3]]);
+    expect(sim.s.segments.length).toBe(4);
+    sim.run(3600);
+    expect(sim.undo()).toBe('Build infill station');
+    expect(sim.s.lines.find((l) => l.id === lineId)!.stops).toEqual(ids);
+  });
+
   it('runs express patterns and loops', () => {
     const { sim, ids, lineId } = starter('loop');
     sim.apply({ type: 'buyTrains', lineId, count: 2 });

@@ -1,4 +1,4 @@
-import type { Pt } from '../sim/geometry';
+import { projectOnPolyline, type Pt } from '../sim/geometry';
 import { estimateStation, estimateTrack, findSegment, segmentPath } from '../sim/net';
 import type { Command } from '../sim/sim';
 import { LINE_COLORS } from '../sim/sim';
@@ -89,7 +89,7 @@ export class ToolController {
   }
 
   backstep() {
-    if (this.state.tool === 'waypoints') { this.set({ waypoints: this.state.waypoints.slice(0, -1) }); this.preview(); return; }
+    if (this.state.tool === 'waypoints' || (this.state.tool === 'track' && this.state.waypoints.length)) { this.set({ waypoints: this.state.waypoints.slice(0, -1) }); this.preview(); return; }
     if (!this.state.draft.length) return;
     this.set({ draft: this.state.draft.slice(0, this.state.extend ? Math.max(1, this.state.draft.length - 1) : -1) });
     this.preview();
@@ -104,6 +104,24 @@ export class ToolController {
       return;
     }
     if (st.tool === 'line') await this.commitLine(false);
+    if (st.tool === 'track') await this.finishTrack();
+  }
+
+  /** End the track at the last bend point, building a junction there. */
+  private async finishTrack() {
+    const { draft, waypoints } = this.state;
+    if (draft.length !== 1 || !waypoints.length) { this.cancel(); return; }
+    await this.commitTrack([draft[0], waypoints[waypoints.length - 1]], waypoints.slice(0, -1));
+  }
+
+  /** Station tool over existing track: where an infill station would go. */
+  private infillAt(p: Pick): { seg: number; x: number; y: number; level: TrackKind } | null {
+    const cache = this.client.state.cache;
+    const seg = p.kind === 'segment' && p.id !== undefined ? cache?.segById.get(p.id) : undefined;
+    const pl = seg && cache?.geom.get(seg.id);
+    if (!seg || !pl) return null;
+    const q = projectOnPolyline(pl, p);
+    return { seg: seg.id, x: q.x, y: q.y, level: seg.kind };
   }
 
   flash(text: string, kind: 'error' | 'info' = 'error') { this.set({ message: { text, kind, at: performance.now() } }); }
@@ -133,11 +151,11 @@ export class ToolController {
     return this.client.state.cache?.segById.get(sel.id)?.waypoints.slice() ?? [];
   }
 
-  private stationEstimate(x: number, y: number, kind: 'station' | 'junction') {
+  private stationEstimate(x: number, y: number, kind: 'station' | 'junction', level = this.state.level) {
     const city = this.client.cityModel(), net = this.client.state.net;
     if (!city || !net) return null;
     const sandbox = this.client.state.init?.mode === 'sandbox';
-    const e = estimateStation(city, x, y, this.state.level, net.unlocks, sandbox);
+    const e = estimateStation(city, x, y, level, net.unlocks, sandbox);
     if (net.stations.some((o) => Math.hypot(o.x - x, o.y - y) < 1.5)) e.errors.unshift('Too close to another station');
     if (kind === 'junction') e.cost *= 0.3;
     return e;
@@ -153,10 +171,11 @@ export class ToolController {
     const sandbox = this.client.state.init?.mode === 'sandbox';
     if (st.tool === 'station' || st.tool === 'junction') {
       if (!h) { this.r.drawPreview(null); this.set({ estimate: null }); return; }
-      const p = this.snap(h);
-      const e = this.stationEstimate(p.x, p.y, st.tool)!;
-      this.r.drawPreview({ color: '#f4f1ea', kind: st.level, paths: [], ghosts: [{ x: p.x, y: p.y, ok: !e.errors.length, junction: st.tool === 'junction', radius: st.tool === 'station' ? WALK_RADIUS[0] : 0 }] });
-      this.set({ estimate: { cost: this.free() ? 0 : e.cost, errors: e.errors, warnings: e.warnings, label: st.tool === 'junction' ? 'Junction' : 'Station' } });
+      const infill = st.tool === 'station' ? this.infillAt(this.r.pick(h.sx, h.sy)) : null;
+      const p = infill ?? this.snap(h), level = infill?.level ?? st.level;
+      const e = this.stationEstimate(p.x, p.y, st.tool, level)!;
+      this.r.drawPreview({ color: '#f4f1ea', kind: level, paths: [], ghosts: [{ x: p.x, y: p.y, ok: !e.errors.length, junction: st.tool === 'junction', radius: st.tool === 'station' ? WALK_RADIUS[0] : 0 }] });
+      this.set({ estimate: { cost: this.free() ? 0 : e.cost, errors: e.errors, warnings: e.warnings, label: st.tool === 'junction' ? 'Junction' : infill ? 'Infill station: joins every line on this track' : 'Station' } });
       return;
     }
     if (st.tool === 'waypoints' && st.selection?.kind === 'segment') {
@@ -202,7 +221,7 @@ export class ToolController {
       if (!pa || !pb) continue;
       const existing = 'id' in a && 'id' in b ? findSegment(cache, a.id, b.id) : undefined;
       if (existing) { paths.push({ pts: cache.geom.get(existing.id)?.pts ?? [pa, pb], ok: true }); continue; }
-      const path = segmentPath(pa, pb, [], false);
+      const path = segmentPath(pa, pb, st.tool === 'track' ? st.waypoints : [], false);
       const e = estimateTrack(city, path, st.level, net.unlocks, sandbox);
       cost += e.cost; errors.push(...e.errors); warnings.push(...e.warnings);
       paths.push({ pts: path, ok: !e.errors.length });
@@ -212,6 +231,7 @@ export class ToolController {
       cost += 2 * (STOCK.light.minCars + 1) * STOCK.light.carPrice;
       if (nodes.length < 2) label = 'New line: pick the next stop';
     }
+    if (st.tool === 'track') ghosts.push(...st.waypoints.map((w) => ({ ...w, ok: true, junction: true })));
     this.r.drawPreview({ color, kind: st.level, paths, ghosts });
     this.set({ estimate: { cost: this.free() ? 0 : cost, errors: [...new Set(errors)], warnings: [...new Set(warnings)], label } });
   }
@@ -244,12 +264,14 @@ export class ToolController {
       if (orig && Math.hypot(orig.x - m.x, orig.y - m.y) > 0.4) void this.run({ type: 'moveStation', id: m.id, x: m.x, y: m.y });
       return;
     }
-    if (type === 'context') { if (st.tool === 'line' && st.draft.length >= 2) void this.commitLine(false); else this.cancel(); return; }
-    if (type === 'dblclick') { if (st.tool === 'line') void this.commitLine(false); return; }
+    if (type === 'context') { if (st.tool === 'line' && st.draft.length >= 2) void this.commitLine(false); else if (st.tool === 'track' && st.waypoints.length) void this.finishTrack(); else this.cancel(); return; }
+    if (type === 'dblclick') { if (st.tool === 'line') void this.commitLine(false); if (st.tool === 'track') void this.finishTrack(); return; }
     if (type !== 'click') return;
     switch (st.tool) {
       case 'select': this.clickSelect(p); break;
       case 'station': case 'junction': {
+        const infill = st.tool === 'station' ? this.infillAt(p) : null;
+        if (infill) { void this.run({ type: 'insertStation', seg: infill.seg, x: infill.x, y: infill.y }); break; }
         const q = this.snap(p);
         void this.run({ type: 'buildStation', x: q.x, y: q.y, level: st.level, kind: st.tool });
         break;
@@ -268,8 +290,16 @@ export class ToolController {
         // a repeat click on the last node is the first half of a double-click, which finishes the line
         if (last && ('id' in last ? 'id' in node && last.id === node.id : !('id' in node) && last.x === node.x && last.y === node.y)) return;
         if ('id' in node && draft.some((d) => 'id' in d && d.id === node.id) && !(st.extend && st.tool === 'line')) { this.flash('A line cannot visit the same stop twice'); return; }
+        if (st.tool === 'track' && draft.length === 1) {
+          // a station or junction ends the track; open ground adds a bend it runs through
+          if ('id' in node) { void this.commitTrack([draft[0], node], st.waypoints); return; }
+          const bend = st.waypoints[st.waypoints.length - 1];
+          if (bend && bend.x === node.x && bend.y === node.y) return; // first half of a double-click
+          this.set({ waypoints: [...st.waypoints, node] });
+          this.preview();
+          return;
+        }
         const next = [...draft, node];
-        if (st.tool === 'track' && next.length === 2) { void this.commitTrack(next); return; }
         this.set({ draft: next });
         this.preview();
         break;
@@ -327,13 +357,13 @@ export class ToolController {
     return { cmds, ids };
   }
 
-  private async commitTrack(draft: DraftNode[]) {
+  private async commitTrack(draft: DraftNode[], waypoints: Pt[]) {
     const { cmds, ids } = this.nodesToBatch(draft, 'junction');
-    cmds.push({ type: 'buildSegment', a: ids[0], b: ids[1], waypoints: [], flip: false, kind: this.state.level });
+    cmds.push({ type: 'buildSegment', a: ids[0], b: ids[1], waypoints, flip: false, kind: this.state.level });
     const res = await this.run({ type: 'batch', label: 'Build track', cmds });
     // chain: continue drawing from the end node
     const endId = res.ok ? this.lastNodeId(draft[1]) : null;
-    this.set({ draft: res.ok && endId != null ? [{ id: endId }] : res.ok ? [] : draft.slice(0, 1) });
+    this.set({ draft: res.ok && endId != null ? [{ id: endId }] : res.ok ? [] : draft.slice(0, 1), waypoints: res.ok ? [] : waypoints });
     this.preview();
   }
 

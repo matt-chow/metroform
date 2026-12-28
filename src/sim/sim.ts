@@ -1,7 +1,7 @@
 import { CityDerived, deriveCity, growHour, PER_FLOOR, totals } from './city';
 import { blockTotals, generateDemand } from './demand';
 import { updateEvents } from './events';
-import { Pt } from './geometry';
+import { Pt, projectOnPolyline } from './geometry';
 import {
   ACCESSIBLE_COST, buildCache, DEPOT_COST, estimateStation, estimateTrack, findSegment, NetCache, patternCycle,
   REGION_COST, REGION_POP, SEGMENT_UPGRADE_COST, segmentPath, STATION_UPGRADES, trainUpgradeCost, lineHasCBTC,
@@ -22,6 +22,8 @@ export const TRAIN_STRIDE = 11;
 
 export type Command =
   | { type: 'buildStation'; x: number; y: number; level: TrackKind; kind: 'station' | 'junction' }
+  /** Infill: a new station on existing track, added to every line running over it. */
+  | { type: 'insertStation'; seg: number; x: number; y: number }
   | { type: 'moveStation'; id: number; x: number; y: number }
   | { type: 'renameStation'; id: number; name: string }
   | { type: 'upgradeStation'; id: number; key: keyof StationUpgrades }
@@ -621,6 +623,31 @@ export class Sim {
         this.netDirty = true;
         return { ok: true, cost, id };
       }
+      case 'insertStation': {
+        const seg = s.segments.find((g) => g.id === cmd.seg);
+        const pl = seg && this.cache.geom.get(seg.id);
+        if (!seg || !pl) throw new Error('Unknown track');
+        const at = projectOnPolyline(pl, cmd);
+        if (at.s < 1.5 || at.s > pl.length - 1.5) throw new Error('Too close to another station');
+        const r = this.exec({ type: 'buildStation', x: at.x, y: at.y, level: seg.kind, kind: 'station' }, snap);
+        const id = r.id!;
+        // split the track in two at the new station, keeping its upgrades and bends
+        const before = seg.waypoints.filter((w) => projectOnPolyline(pl, w).s < at.s);
+        const after = seg.waypoints.filter((w) => !before.includes(w));
+        s.segments = s.segments.filter((g) => g !== seg);
+        s.segments.push({ ...seg, b: id, waypoints: before }, { ...seg, id: s.nextId++, a: id, waypoints: after });
+        for (const line of s.lines) {
+          const n = line.stops;
+          for (let i = 0; i < n.length; i++) {
+            const j = (i + 1) % n.length;
+            if (j === 0 && !line.loop) break;
+            if ((n[i] === seg.a && n[j] === seg.b) || (n[i] === seg.b && n[j] === seg.a)) { n.splice(i + 1, 0, id); break; }
+          }
+        }
+        this.cache = buildCache(s);
+        this.netDirty = true;
+        return { ok: true, cost: r.cost, id };
+      }
       case 'moveStation': {
         const st = this.stationOrThrow(cmd.id);
         if (s.stations.some((o) => o.id !== st.id && Math.hypot(o.x - cmd.x, o.y - cmd.y) < 1.5)) throw new Error('Too close to another station');
@@ -1038,6 +1065,7 @@ export function regionLabel(r: number) {
 export function describe(cmd: Command): string {
   switch (cmd.type) {
     case 'buildStation': return cmd.kind === 'junction' ? 'Build junction' : 'Build station';
+    case 'insertStation': return 'Build infill station';
     case 'moveStation': return 'Move station';
     case 'renameStation': return 'Rename station';
     case 'upgradeStation': return 'Upgrade station';

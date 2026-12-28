@@ -120,3 +120,17 @@ export function offsetPolyline(pts: Pt[], d: number): Pt[] {
   }
   return out;
 }
+
+/** Nearest point on the polyline to p, with its distance along the line (s) and away from it (d). */
+export function projectOnPolyline(pl: Polyline, p: Pt): { x: number; y: number; s: number; d: number } {
+  let best = { x: pl.pts[0].x, y: pl.pts[0].y, s: 0, d: Infinity };
+  for (let i = 1; i < pl.pts.length; i++) {
+    const a = pl.pts[i - 1], b = pl.pts[i];
+    const len = pl.cum[i] - pl.cum[i - 1];
+    const t = len > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (len * len))) : 0;
+    const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d < best.d) best = { x, y, s: pl.cum[i - 1] + len * t, d };
+  }
+  return best;
+}

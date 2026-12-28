@@ -76,9 +76,9 @@ const OVERLAYS: { id: OverlayMode; name: string; legend?: [string, string, strin
 
 const HINTS: Record<ToolId, string> = {
   select: 'Click anything to inspect it · drag to pan · drag a selected station to move it',
-  station: 'Click to place a station · Tab changes level',
+  station: 'Click to place a station · click existing track for an infill station on its lines · Tab changes level',
   line: 'Click stops in order (empty ground adds a station) · double-click, Enter or right-click to open the line · click the first stop to loop',
-  track: 'Click two nodes to lay track · keeps chaining from the last node · Esc to stop',
+  track: 'Click a start node · click ground to add bends · click a station or junction to connect · double-click or Enter ends at a new junction · Esc stops',
   junction: 'Click to place a junction for branches',
   demolish: 'Click a station or track to remove it',
   waypoints: 'Click to add bend points · Backspace removes the last · Enter applies · Esc cancels',
