@@ -93,9 +93,9 @@ export class Terrain {
     for (let r = 0; r < REGIONS_PER_SIDE ** 2; r++) {
       if (city.regionUnlocked[r]) continue;
       const rx = (r % REGIONS_PER_SIDE) * REGION_SIZE * PX, ry = Math.floor(r / REGIONS_PER_SIDE) * REGION_SIZE * PX;
-      ctx.fillStyle = 'rgba(8, 10, 14, 0.5)';
+      ctx.fillStyle = PAL.lockShade;
       ctx.fillRect(rx, ry, REGION_SIZE * PX, REGION_SIZE * PX);
-      ctx.strokeStyle = 'rgba(160, 170, 190, 0.07)';
+      ctx.strokeStyle = PAL.lockHatch;
       ctx.lineWidth = 2;
       ctx.beginPath();
       for (let k = -REGION_SIZE * PX; k < REGION_SIZE * PX; k += 22) { ctx.moveTo(rx + k, ry); ctx.lineTo(rx + k + REGION_SIZE * PX, ry + REGION_SIZE * PX); }
@@ -108,7 +108,7 @@ export class Terrain {
       ctx.stroke();
       ctx.restore();
     }
-    ctx.strokeStyle = 'rgba(190, 200, 220, 0.16)';
+    ctx.strokeStyle = PAL.regionEdge;
     ctx.setLineDash([10, 8]);
     ctx.lineWidth = 2;
     for (let r = 0; r < REGIONS_PER_SIDE ** 2; r++) {

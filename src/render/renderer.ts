@@ -7,7 +7,7 @@ import { unb64 } from '../sim/sim';
 import type { GameClient } from '../game/client';
 import { Buildings } from './buildings';
 import { NetworkLayer, type Blueprint, type NetStyle } from './network';
-import { PAL } from './palette';
+import { PAL, setPalette, type MapTheme } from './palette';
 import { OverlayLayer, Terrain } from './terrain';
 import { TrainLayer } from './trains';
 
@@ -74,7 +74,7 @@ export class MapRenderer {
     host.appendChild(this.labels);
 
     this.scene.fog = null;
-    const sea = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshBasicMaterial({ color: '#0d1117' }));
+    const sea = this.sea;
     sea.rotation.x = -Math.PI / 2;
     sea.position.set(MAP_SIZE / 2, -0.05, MAP_SIZE / 2);
     this.scene.add(sea, this.terrain.mesh, this.overlay.mesh, this.buildings.mesh, this.network.group, this.trains.mesh, this.hemi, this.sun, this.sun.target);
@@ -164,6 +164,20 @@ export class MapRenderer {
     }
     this.network.build(net, cache, this.client.cityModel(), style);
     this.refreshOverlay();
+  }
+
+  private sea = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshBasicMaterial({ color: PAL.sea }));
+  private theme: MapTheme = 'dark';
+  setTheme(t: MapTheme) {
+    if (t === this.theme) return;
+    this.theme = t;
+    setPalette(t);
+    this.renderer.setClearColor(PAL.bg);
+    this.sea.material.color.set(PAL.sea);
+    const model = this.client.cityModel();
+    if (model) this.terrain.draw(model);
+    this.netKey = '';
+    this.sync();
   }
 
   setQuality(q: 'high' | 'low') {

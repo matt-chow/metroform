@@ -209,7 +209,7 @@ export function Saves({ client, s, onClose, onLoaded, notify }: { client: GameCl
 }
 
 // ------------------------------------------------------------------ settings
-export interface Prefs { volume: number; labels: boolean; quality: 'high' | 'low' }
+export interface Prefs { volume: number; labels: boolean; quality: 'high' | 'low'; theme: 'dark' | 'light' }
 
 export function Settings({ client, s, prefs, setPrefs, onClose, onExport }: { client: GameClient; s: ClientState; prefs: Prefs; setPrefs: (p: Prefs) => void; onClose: () => void; onExport: () => void }) {
   const st = s.net?.settings;
@@ -233,6 +233,7 @@ export function Settings({ client, s, prefs, setPrefs, onClose, onExport }: { cl
         <input type="range" min={0} max={1} step={0.05} value={prefs.volume} onChange={(e) => setPrefs({ ...prefs, volume: Number(e.target.value) })} />
       </label>
       <label className="toggle"><input type="checkbox" checked={prefs.labels} onChange={(e) => setPrefs({ ...prefs, labels: e.target.checked })} /> Station and district labels</label>
+      <label className="toggle"><input type="checkbox" checked={prefs.theme === 'light'} onChange={(e) => setPrefs({ ...prefs, theme: e.target.checked ? 'light' : 'dark' })} /> Light map</label>
       <label className="toggle"><input type="checkbox" checked={prefs.quality === 'high'} onChange={(e) => setPrefs({ ...prefs, quality: e.target.checked ? 'high' : 'low' })} /> High quality shadows</label>
       <div className="actions"><button className="btn" onClick={onExport}>Export map image</button></div>
     </Modal>

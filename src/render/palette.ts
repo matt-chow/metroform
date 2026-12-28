@@ -1,18 +1,43 @@
-/** Shared dark-mode palette. */
-export const PAL = {
+type RGB = readonly [number, number, number];
+const DARK = {
   bg: '#0c0f14',
-  land: [34, 40, 49] as const,
-  landLocked: [17, 20, 26] as const,
+  sea: '#0d1117',
+  land: [34, 40, 49] as RGB,
+  landLocked: [17, 20, 26] as RGB,
   water: '#0f2433',
   waterEdge: '#173548',
-  park: [36, 56, 46] as const,
+  park: [36, 56, 46] as RGB,
   road: 'rgba(58, 66, 80, 0.55)',
+  lockShade: 'rgba(8, 10, 14, 0.5)',
+  lockHatch: 'rgba(160, 170, 190, 0.07)',
+  regionEdge: 'rgba(190, 200, 220, 0.16)',
   track: '#2f3642',
   trackElevated: '#4a5261',
   stationFill: '#f4f1ea',
   stationRing: '#11151b',
   label: '#e9e5db',
 };
+const LIGHT: typeof DARK = {
+  ...DARK,
+  bg: '#c9ccd0',
+  sea: '#b7c9d6',
+  land: [214, 210, 200],
+  landLocked: [184, 182, 176],
+  water: '#6fa7cf',
+  waterEdge: '#9cc4df',
+  park: [178, 204, 168],
+  road: 'rgba(150, 146, 136, 0.55)',
+  lockShade: 'rgba(110, 112, 118, 0.3)',
+  lockHatch: 'rgba(70, 76, 90, 0.08)',
+  regionEdge: 'rgba(60, 66, 80, 0.3)',
+  track: '#8d929b',
+  trackElevated: '#767c87',
+};
+
+/** Shared map palette; mutated in place by setPalette. */
+export const PAL = { ...DARK };
+export type MapTheme = 'dark' | 'light';
+export const setPalette = (t: MapTheme) => Object.assign(PAL, t === 'light' ? LIGHT : DARK);
 
 /** Muted facade colours per building type (index = zone id). */
 export const BUILDING_COLORS = ['#888888', '#b9b0a2', '#a79aa9', '#94a0b0', '#8a8d88', '#a8a58c', '#ad9590'];
