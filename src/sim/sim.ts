@@ -315,6 +315,7 @@ export class Sim {
       if (st.up.depot) maint += 7000;
     }
     this.charge(maint);
+    d.upkeep = maint;
     // municipal funding rewards a city that is growing and moving well
     const served = this.derived.coveredPop / Math.max(1, pop);
     const reliability = d.trips > 0 ? d.trips / (d.trips + d.gaveUp) : 0.5;
@@ -540,6 +541,7 @@ export class Sim {
     if (this.s.money < cost) throw new Error(`Not enough funds: needs $${(cost / 1e6).toFixed(1)}M`);
     this.s.money -= cost;
     this.s.today.costs += cost;
+    this.s.today.capital = (this.s.today.capital ?? 0) + cost;
   }
 
   private refund(amount: number) {

@@ -9,6 +9,45 @@ import { ToolController, type ToolId } from './tools';
 import { Inspector } from './panels';
 import { Analytics, Help, History, NewGame, Saves, Settings, type Prefs } from './modals';
 import { clock, dayLabel, money, num } from './format';
+import type { DayStats } from '../sim/types';
+
+const fine = (v: number) => `${v < 0 ? '−' : ''}${Math.abs(v) >= 1e6 ? `${(Math.abs(v) / 1e6).toFixed(2)}M` : `${Math.round(Math.abs(v) / 1e3)}k`}`;
+
+/** Day ledger: what came in and went out, and whether the network pays its way before construction. */
+function ledger(d: DayStats) {
+  const capital = d.capital ?? 0, upkeep = d.upkeep ?? 0;
+  const running = d.costs - capital - upkeep;
+  return { fares: d.revenue, funding: d.funding, running, upkeep, capital, operating: d.revenue + d.funding - running - upkeep, net: d.revenue + d.funding - d.costs };
+}
+
+function FundsCard({ today, yesterday, week, balance, debt, onClose }: { today: DayStats; yesterday?: DayStats; week: DayStats[]; balance: number; debt: number; onClose: () => void }) {
+  const t = ledger(today), y = yesterday && ledger(yesterday);
+  const avg = week.length ? week.reduce((a, d) => a + ledger(d).operating, 0) / week.length : null;
+  const row = (k: string, a: number, b: number | undefined, sign = 1) => (
+    <tr><th>{k}</th><td className="mono">{fine(sign * a)}</td><td className="mono">{b === undefined ? '—' : fine(sign * b)}</td></tr>
+  );
+  return (
+    <div className="funds-card panel" role="dialog" aria-label="Money breakdown">
+      <header><b>Money</b><button className="icon-btn" onClick={onClose} aria-label="Close">×</button></header>
+      <table>
+        <thead><tr><th /><th>Today so far</th><th>Yesterday</th></tr></thead>
+        <tbody>
+          {row('Fares', t.fares, y?.fares)}
+          {row('City funding', t.funding, y?.funding)}
+          {row('Train running & crew', t.running, y?.running, -1)}
+          {row('Maintenance', t.upkeep, y?.upkeep, -1)}
+          <tr className="sum"><th>Operating result</th><td className={`mono ${t.operating < 0 ? 'bad' : 'good'}`}>{fine(t.operating)}</td><td className={`mono ${(y?.operating ?? 0) < 0 ? 'bad' : 'good'}`}>{y ? fine(y.operating) : '—'}</td></tr>
+          {row('Construction & purchases', t.capital, y?.capital, -1)}
+          <tr className="sum"><th>Net change</th><td className="mono">{fine(t.net)}</td><td className="mono">{y ? fine(y.net) : '—'}</td></tr>
+        </tbody>
+      </table>
+      <p className="hint">
+        Funding and maintenance settle at midnight. {avg !== null && <>Last {week.length} day{week.length > 1 ? 's' : ''}: <b className={avg < 0 ? 'bad' : 'good'}>{fine(avg)}/day</b> operating.</>}
+      </p>
+      <div className="funds-foot"><span>Balance <b className="mono">{fine(balance)}</b></span>{debt > 0 && <span>Loan <b className="mono bad">{fine(debt)}</b></span>}</div>
+    </div>
+  );
+}
 
 type ModalId = 'analytics' | 'saves' | 'settings' | 'help' | 'history' | 'new' | null;
 
@@ -64,6 +103,7 @@ export function App() {
   const [modal, setModal] = useState<ModalId>(null);
   const [overlay, setOverlay] = useState<OverlayMode>('none');
   const [ambient, setAmbient] = useState(false);
+  const [fundsOpen, setFundsOpen] = useState(false);
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
   const [toasts, setToasts] = useState<{ id: number; text: string; kind: string; x?: number; y?: number; at: number }[]>([]);
   const [latest, setLatest] = useState<SlotMeta | null>(null);
@@ -254,7 +294,12 @@ export function App() {
               ))}
             </div>
             <div className="kpi-row">
-              {!free && <div className={`kpi${lowFunds ? ' warn' : ''}`} title={info?.debt ? `Loan outstanding ${money(info.debt)}` : 'Funds'}><span>Funds</span><b className="mono">{money(money$)}</b></div>}
+              {!free && (
+                <div className="funds-wrap">
+                  <button className={`kpi${lowFunds ? ' warn' : ''}`} aria-expanded={fundsOpen} title="Show the money breakdown" onClick={() => setFundsOpen(!fundsOpen)}><span>Funds</span><b className="mono">{money(money$)}</b></button>
+                  {fundsOpen && info && <FundsCard today={info.today} yesterday={info.stats[info.stats.length - 1]} week={info.stats.slice(-7)} balance={money$} debt={info.debt} onClose={() => setFundsOpen(false)} />}
+                </div>
+              )}
               <div className="kpi"><span>Population</span><b className="mono">{num(info?.population ?? 0)}</b></div>
               <div className="kpi"><span>Trips today</span><b className="mono">{num(info?.today.trips ?? 0)}</b></div>
             </div>

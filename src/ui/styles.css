@@ -69,6 +69,20 @@ kbd { font: 10px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .kpi span { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
 .kpi b { font-size: 14px; font-weight: 600; }
 .kpi.warn b { color: var(--warn); }
+.funds-wrap { position: relative; }
+button.kpi { background: none; border: 0; padding: 2px 6px; margin: -2px -6px; border-radius: 6px; text-align: left; color: inherit; font: inherit; }
+button.kpi:hover { background: rgba(255, 255, 255, 0.06); }
+.funds-card { position: absolute; top: calc(100% + 14px); left: -12px; width: 340px; padding: 12px 14px; z-index: 20; }
+.funds-card header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.funds-card table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.funds-card th { text-align: left; font-weight: 400; color: var(--muted); padding: 3px 0; }
+.funds-card thead th { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; text-align: right; }
+.funds-card td { text-align: right; padding: 3px 0 3px 10px; }
+.funds-card tr.sum th, .funds-card tr.sum td { color: var(--text); font-weight: 600; border-top: 1px solid var(--line); }
+.funds-card .good { color: var(--good); }
+.funds-card .bad { color: var(--bad); }
+.funds-card .hint { margin: 8px 0 6px; }
+.funds-foot { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
 .spacer { flex: 1; }
 .undo { display: flex; }
 .menu { display: flex; gap: 2px; }

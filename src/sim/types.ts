@@ -131,6 +131,8 @@ export interface DayStats {
   trips: number;
   revenue: number;
   costs: number;
+  capital?: number; // part of costs spent on construction and purchases (absent in older saves)
+  upkeep?: number; // part of costs spent on nightly maintenance
   funding: number;
   balance: number;
   population: number;
