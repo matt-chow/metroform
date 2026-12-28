@@ -69,8 +69,7 @@ export function buildCache(s: Pick<SimState, 'stations' | 'segments' | 'lines'>)
 export function linePatterns(cache: NetCache, line: Line): Pattern[] {
   const n = line.stops;
   if (n.length < 2) return [];
-  const skip = new Set(line.skip);
-  const mk = (seq: number[], closed: boolean): Pattern | null => {
+  const mk = (seq: number[], closed: boolean, skip: Set<number>): Pattern | null => {
     const legs: Leg[] = [];
     const count = closed ? seq.length : seq.length - 1;
     for (let i = 0; i < count; i++) {
@@ -84,17 +83,21 @@ export function linePatterns(cache: NetCache, line: Line): Pattern[] {
     return { legs, terminusLeg: legs.length - 1, key: '' };
   };
   const out: Pattern[] = [];
-  if (line.loop && n.length >= 3) {
-    const a = mk(n, true), b = mk([n[0], ...n.slice(1).reverse()], true);
-    if (a) out.push(a);
-    if (b) out.push(b);
-  } else {
-    const a = mk([...n, ...n.slice(0, -1).reverse()], false);
-    if (a) {
-      // termini always stop
-      a.legs[n.length - 2].stop = true;
-      a.legs[a.legs.length - 1].stop = true;
-      out.push(a);
+  // all-stops patterns first; with skips, express copies follow so trains alternate between them
+  const variants = line.skip.length ? [new Set<number>(), new Set(line.skip)] : [new Set<number>()];
+  for (const skip of variants) {
+    if (line.loop && n.length >= 3) {
+      const a = mk(n, true, skip), b = mk([n[0], ...n.slice(1).reverse()], true, skip);
+      if (a) out.push(a);
+      if (b) out.push(b);
+    } else {
+      const a = mk([...n, ...n.slice(0, -1).reverse()], false, skip);
+      if (a) {
+        // termini always stop
+        a.legs[n.length - 2].stop = true;
+        a.legs[a.legs.length - 1].stop = true;
+        out.push(a);
+      }
     }
   }
   out.forEach((p, i) => (p.key = `${line.id}.${i}:${p.legs.map((l) => l.seg + (l.dir > 0 ? '+' : '-')).join(',')}`));

@@ -155,7 +155,15 @@ describe('simulation', () => {
 
   it('runs express patterns and loops', () => {
     const { sim, ids, lineId } = starter('loop');
+    sim.apply({ type: 'buyTrains', lineId, count: 2 });
     expect(sim.apply({ type: 'editLine', id: lineId, patch: { skip: [ids[1]] } }).ok).toBe(true);
+    sim.step();
+    // every other train runs express: the all-stops pattern still calls at the skipped stop
+    const pats = sim.cache.patterns.get(lineId)!;
+    expect(pats.length).toBe(2);
+    expect(pats[0].legs.some((l) => l.to === ids[1] && l.stop)).toBe(true);
+    expect(pats[1].legs.some((l) => l.to === ids[1] && l.stop)).toBe(false);
+    expect(new Set(sim.s.trains.filter((t) => t.lineId === lineId).map((t) => t.pattern))).toEqual(new Set([0, 1]));
     const r = sim.apply({ type: 'createLine', stops: [ids[0], ids[1], ids[2]], kind: 'surface', loop: true });
     expect(r.error).toBeUndefined();
     expect(sim.cache.patterns.get(r.id!)!.length).toBe(2);

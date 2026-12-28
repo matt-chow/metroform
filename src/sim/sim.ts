@@ -760,7 +760,15 @@ export class Sim {
         if (p.livery) line.livery = p.livery;
         if (p.headwayPeak !== undefined) line.headwayPeak = Math.max(0, Math.min(60, p.headwayPeak));
         if (p.headwayOff !== undefined) line.headwayOff = Math.max(0, Math.min(90, p.headwayOff));
-        if (p.skip) line.skip = p.skip.filter((n) => line.loop || (n !== line.stops[0] && n !== line.stops[line.stops.length - 1]));
+        if (p.skip) {
+          const had = line.skip.length > 0;
+          line.skip = p.skip.filter((n) => line.loop || (n !== line.stops[0] && n !== line.stops[line.stops.length - 1]));
+          // express runs added or removed: spread the fleet over the new set of patterns
+          if (had !== line.skip.length > 0) {
+            const per = (line.loop ? 2 : 1) * (line.skip.length ? 2 : 1);
+            s.trains.filter((t) => t.lineId === line.id).forEach((t, i) => { t.pattern = i % per; });
+          }
+        }
         if (p.loop !== undefined) {
           if (p.loop && !findSegment(this.cache, line.stops[0], line.stops[line.stops.length - 1])) throw new Error('Connect the two ends with track first');
           line.loop = p.loop && line.stops.length >= 3;
@@ -947,11 +955,12 @@ export class Sim {
     if (this.maxCars(line) < spec.minCars) throw new Error(`${spec.name} needs platforms for ${spec.minCars} cars`);
   }
 
+  /** The least-served pattern, so trains alternate directions and express/all-stops runs. */
   private pickPattern(line: Line) {
-    if (!line.loop) return 0;
-    const n0 = this.s.trains.filter((t) => t.lineId === line.id && t.pattern === 0).length;
-    const n1 = this.s.trains.filter((t) => t.lineId === line.id && t.pattern === 1).length;
-    return n0 <= n1 ? 0 : 1;
+    const n = Math.max(1, this.cache.patterns.get(line.id)?.length ?? (line.loop ? 2 : 1));
+    const count = new Array<number>(n).fill(0);
+    for (const t of this.s.trains) if (t.lineId === line.id && t.pattern < n) count[t.pattern]++;
+    return count.indexOf(Math.min(...count));
   }
 
   private buyTrains(line: Line, count: number): number {
