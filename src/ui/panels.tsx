@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
-  ACCESSIBLE_COST, DEPOT_COST, REGION_COST, REGION_POP, SEGMENT_UPGRADE_COST, STATION_UPGRADES, TRAIN_UPGRADE_COST,
+  ACCESSIBLE_COST, DEPOT_COST, REGION_COST, REGION_POP, SEGMENT_UPGRADE_COST, STATION_UPGRADES, lineHasCBTC, trainUpgradeCost,
 } from '../sim/net';
 import { LINE_COLORS, regionLabel, type Command } from '../sim/sim';
 import {
@@ -18,8 +18,16 @@ const UPGRADE_INFO: Record<keyof TrainUpgrades, [string, string]> = {
   comfort: ['Comfort', 'Riders tolerate longer trips'],
   reliability: ['Reliability', 'Fewer breakdowns'],
   efficiency: ['Efficiency', 'Lower running costs'],
-  automation: ['Automation', 'Driverless: cuts staffing'],
+  automation: ['Automation', 'Driverless: cuts staffing (needs CBTC)'],
 };
+
+/** Why driverless operation can't be bought yet, if it can't. */
+function automationBlock(k: keyof TrainUpgrades, line: Line | undefined, s: ClientState): string | undefined {
+  if (k !== 'automation') return undefined;
+  if (!s.net!.unlocks.includes('automation')) return 'Not unlocked yet';
+  if (line && !lineHasCBTC(s.cache!, line)) return 'Needs CBTC signalling on every section of the line';
+  return undefined;
+}
 
 interface P { s: ClientState; tools: ToolController; free: boolean }
 
@@ -255,9 +263,9 @@ function LinePanel({ id, s, tools, free }: P & { id: number }) {
         {TRAIN_UPGRADE_KEYS.map((k) => {
           const lvl = Math.min(...trains.map((t) => t.up[k]));
           const todo = trains.filter((t) => t.up[k] === lvl && lvl < 3);
-          const cost = todo.reduce((a, t) => a + TRAIN_UPGRADE_COST[lvl] * t.cars, 0);
-          const locked = k === 'automation' && !s.net!.unlocks.includes('automation');
-          return <Upgrade key={k} free={free} name={UPGRADE_INFO[k][0]} value={`${UPGRADE_INFO[k][1]} · Lv ${Number.isFinite(lvl) ? lvl : 0}/3`} cost={!trains.length || lvl >= 3 ? null : cost} disabled={locked} reason={locked ? 'Not unlocked yet' : undefined} onBuy={() => run({ type: 'upgradeTrains', ids: todo.map((t) => t.id), key: k })} />;
+          const cost = todo.reduce((a, t) => a + trainUpgradeCost(k, lvl) * t.cars, 0);
+          const reason = automationBlock(k, line, s);
+          return <Upgrade key={k} free={free} name={UPGRADE_INFO[k][0]} value={`${UPGRADE_INFO[k][1]} · Lv ${Number.isFinite(lvl) ? lvl : 0}/3`} cost={!trains.length || lvl >= 3 ? null : cost} disabled={!!reason} reason={reason} onBuy={() => run({ type: 'upgradeTrains', ids: todo.map((t) => t.id), key: k })} />;
         })}
       </>}
       {tab === 'style' && <>
@@ -292,9 +300,10 @@ function TrainPanel({ id, s, tools, free }: P & { id: number }) {
       </div>
       <div className="meter"><span style={{ width: pct(Math.min(1, t.load / Math.max(1, t.cap))) }} /></div>
       <h4>Upgrades</h4>
-      {TRAIN_UPGRADE_KEYS.map((k) => (
-        <Upgrade key={k} free={free} name={UPGRADE_INFO[k][0]} value={`Lv ${t.up[k]}/3`} cost={t.up[k] >= 3 ? null : TRAIN_UPGRADE_COST[t.up[k]] * t.cars} onBuy={() => run({ type: 'upgradeTrains', ids: [t.id], key: k })} />
-      ))}
+      {TRAIN_UPGRADE_KEYS.map((k) => {
+        const reason = automationBlock(k, line, s);
+        return <Upgrade key={k} free={free} name={UPGRADE_INFO[k][0]} value={`Lv ${t.up[k]}/3`} cost={t.up[k] >= 3 ? null : trainUpgradeCost(k, t.up[k]) * t.cars} disabled={!!reason} reason={reason} onBuy={() => run({ type: 'upgradeTrains', ids: [t.id], key: k })} />;
+      })}
       <label className="field">Reassign to
         <select value="" onChange={(e) => e.target.value && run({ type: 'reassignTrain', id, lineId: Number(e.target.value) })}>
           <option value="">Choose a line…</option>

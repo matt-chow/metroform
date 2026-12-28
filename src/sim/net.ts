@@ -191,5 +191,15 @@ export const ACCESSIBLE_COST = 1.2e6;
 export const DEPOT_COST = 9e6;
 export const SEGMENT_UPGRADE_COST = { tier: [0, 0.35e6, 0.8e6], signal: [0, 0.25e6, 0.6e6] }; // per cell
 export const TRAIN_UPGRADE_COST = [0.25e6, 0.5e6, 0.9e6]; // per car, for level 1/2/3
+/** Cost per car of the next level; driverless conversion is far dearer. */
+export const trainUpgradeCost = (key: string, lvl: number) => TRAIN_UPGRADE_COST[lvl] * (key === 'automation' ? 3 : 1);
+
+/** Driverless trains need CBTC (moving block) on every section of their line. */
+export function lineHasCBTC(cache: NetCache, line: Line): boolean {
+  for (let i = 1; i < line.stops.length + (line.loop ? 1 : 0); i++) {
+    if ((findSegment(cache, line.stops[i - 1], line.stops[i % line.stops.length])?.signal ?? 0) < 2) return false;
+  }
+  return true;
+}
 export const REGION_COST = (unlockedCount: number) => 6e6 + (unlockedCount - 4) * 4e6;
 export const REGION_POP = (unlockedCount: number) => 30000 + (unlockedCount - 4) * 25000;

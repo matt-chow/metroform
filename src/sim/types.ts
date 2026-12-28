@@ -230,5 +230,5 @@ export const UNLOCKS: { id: string; name: string; desc: string; pop: number; rid
   { id: 'signal1', name: 'Short block signalling', desc: 'Closer headways on upgraded track.', pop: 80000, riders: 7000 },
   { id: 'express', name: 'Express stock', desc: 'Fast trains for long distances on high-speed track.', pop: 150000, riders: 20000 },
   { id: 'signal2', name: 'CBTC moving block', desc: 'Near-minimal headways with automation.', pop: 180000, riders: 30000 },
-  { id: 'automation', name: 'Driverless operation', desc: 'Automated trains cut staffing costs.', pop: 200000, riders: 40000 },
+  { id: 'automation', name: 'Driverless operation', desc: 'Automated trains cut staffing costs. Needs CBTC on the whole line.', pop: 200000, riders: 40000 },
 ];

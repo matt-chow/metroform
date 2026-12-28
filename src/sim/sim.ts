@@ -4,7 +4,7 @@ import { updateEvents } from './events';
 import { Pt } from './geometry';
 import {
   ACCESSIBLE_COST, buildCache, DEPOT_COST, estimateStation, estimateTrack, findSegment, NetCache, patternCycle,
-  REGION_COST, REGION_POP, SEGMENT_UPGRADE_COST, segmentPath, STATION_UPGRADES, TRAIN_UPGRADE_COST,
+  REGION_COST, REGION_POP, SEGMENT_UPGRADE_COST, segmentPath, STATION_UPGRADES, trainUpgradeCost, lineHasCBTC,
 } from './net';
 import { stationName } from './names';
 import { Rng, seedRng } from './rng';
@@ -818,7 +818,11 @@ export class Sim {
         if (cmd.key === 'automation' && !s.unlocks.includes('automation')) throw new Error('Driverless operation not unlocked yet');
         let cost = 0;
         const ts = cmd.ids.map((id) => s.trains.find((x) => x.id === id)).filter((t): t is Train => !!t && t.up[cmd.key] < 3);
-        for (const t of ts) cost += TRAIN_UPGRADE_COST[t.up[cmd.key]] * t.cars;
+        if (cmd.key === 'automation') for (const t of ts) {
+          const line = this.cache.lineById.get(t.lineId);
+          if (line && !lineHasCBTC(this.cache, line)) throw new Error(`Driverless trains need CBTC signalling on all of ${line.name}`);
+        }
+        for (const t of ts) cost += trainUpgradeCost(cmd.key, t.up[cmd.key]) * t.cars;
         if (!ts.length) throw new Error('Nothing to upgrade');
         this.pay(cost);
         for (const t of ts) t.up[cmd.key]++;
