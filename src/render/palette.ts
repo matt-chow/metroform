@@ -2,13 +2,13 @@ type RGB = readonly [number, number, number];
 const DARK = {
   bg: '#0c0f14',
   sea: '#0d1117',
-  // neutral land against saturated blue water, so the two separate by hue and not just brightness
-  land: [40, 42, 46] as RGB,
-  landLocked: [22, 23, 26] as RGB,
-  water: '#0a2b4a',
-  waterEdge: '#174a73',
+  // lighter neutral land against brighter blue water: lighting multiplies both down, so they need a brightness gap, not just hue
+  land: [52, 55, 60] as RGB,
+  landLocked: [28, 30, 34] as RGB,
+  water: '#124a80',
+  waterEdge: '#1d5f96',
   park: [36, 56, 46] as RGB,
-  road: 'rgba(58, 66, 80, 0.55)',
+  road: 'rgba(72, 80, 94, 0.6)',
   lockShade: 'rgba(8, 10, 14, 0.5)',
   lockHatch: 'rgba(160, 170, 190, 0.07)',
   regionEdge: 'rgba(190, 200, 220, 0.16)',

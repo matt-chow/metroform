@@ -17,11 +17,17 @@ export class Terrain {
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.anisotropy = 8;
-    const mat = new THREE.MeshStandardMaterial({ map: this.texture, roughness: 1, metalness: 0 });
+    // emissiveMap lets the ground keep its own colours at night (see setNight)
+    const mat = new THREE.MeshStandardMaterial({ map: this.texture, emissiveMap: this.texture, emissive: '#ffffff', emissiveIntensity: 0, roughness: 1, metalness: 0 });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE), mat);
     this.mesh.rotation.x = -Math.PI / 2;
     this.mesh.position.set(MAP_SIZE / 2, 0, MAP_SIZE / 2);
     this.mesh.receiveShadow = true;
+  }
+
+  /** 0 = day, 1 = night: dim blue moonlight would otherwise blur land and water together. */
+  setNight(night: number) {
+    (this.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.45 * night;
   }
 
   draw(city: City) {

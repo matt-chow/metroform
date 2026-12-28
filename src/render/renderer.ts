@@ -433,6 +433,7 @@ export class MapRenderer {
     this.sun.color.set('#9db1e0').lerp(new THREE.Color('#fff2dc'), day).lerp(new THREE.Color('#ffb27a'), Math.min(1, dusk) * 0.55);
     this.hemi.intensity = 0.42 + 0.33 * day;
     this.buildings.setTime(h, night);
+    this.terrain.setNight(night);
   }
 
   private updateLabels() {
