@@ -64,6 +64,7 @@ function publish(force = false) {
         boardings: Object.fromEntries(sim.stationBoard), crowd: Object.fromEntries(sim.crowd), segFlow: Object.fromEntries(sim.segFlow),
         headway: Object.fromEntries(sim.routes.headway), catchment, population: d.population, jobs: d.jobs, coveredPop: d.coveredPop,
         access: sendAccess ? d.access.slice() : new Float32Array(0), covered: sendAccess ? d.covered.slice() : new Uint8Array(0), changes: s.changes,
+        grants: s.grants, grantProgress: sim.grantMetrics(),
       },
     });
   }

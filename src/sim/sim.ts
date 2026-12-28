@@ -12,7 +12,7 @@ import { buildRoutes, effectiveHeadway, RouteTables } from './routing';
 import { loadOf, stepTrains, trainCap } from './trains';
 import {
   DAY, DayStats, GameMode, Line, MAP_SIZE, Notice, PLATFORM_CARS, Settings, SimState, Station, STOCK, StockId,
-  T, TICK, Train, TrackKind, TrainUpgrades, UNLOCKS, Z, StationUpgrades, REGIONS_PER_SIDE, REGION_SIZE,
+  T, TICK, Train, TrackKind, TrainUpgrades, UNLOCKS, Z, StationUpgrades, REGIONS_PER_SIDE, REGION_SIZE, GRANTS, GrantMetrics, MAX_ACTIVE_GRANTS,
 } from './types';
 import { generateCity, idx, regionOf } from './worldgen';
 
@@ -45,6 +45,7 @@ export type Command =
   | { type: 'unlockRegion'; region: number }
   | { type: 'settings'; patch: Partial<Settings> }
   | { type: 'renameCity'; name: string }
+  | { type: 'applyGrant'; id: string }
   /** Atomic group; negative ids (-1, -2, ...) refer to ids created earlier in the batch. */
   | { type: 'batch'; label: string; cmds: Command[] };
 
@@ -84,6 +85,7 @@ export class Sim {
   constructor(state: SimState) {
     this.s = state;
     this.rng = new Rng(state.rng);
+    state.grants ??= { active: [], done: [] }; // saves from before grants
     // older versions let buildings grow over at-grade track; clear them on load
     this.demolishCells([...buildCache(state).blocked]);
     this.rebuild();
@@ -97,7 +99,7 @@ export class Sim {
       version: SAVE_VERSION, seed: o.seed, mode: o.mode, time: 6 * 3600, rng: seedRng(o.seed + ':sim'),
       money: o.mode === 'organic' ? 70e6 : 0, debt: 0, city, stations: [], segments: [], lines: [], trains: [], nextId: 1,
       waiting: {}, unlocks: o.mode === 'organic' ? [] : UNLOCKS.map((u) => u.id), stats: [], today: emptyDay(0), notices: [], events: [],
-      settings: { events: o.mode !== 'zen', breakdowns: o.mode === 'organic', fareLevel: 1, snapping: true }, changes: [], history: [], nameCounter: 0,
+      settings: { events: o.mode !== 'zen', breakdowns: o.mode === 'organic', fareLevel: 1, snapping: true }, changes: [], history: [], nameCounter: 0, grants: { active: [], done: [] },
     };
     const sim = new Sim(state);
     sim.notice('info', `Welcome to ${city.name}. Place stations, then draw a line between them to open your first service.`);
@@ -344,6 +346,7 @@ export class Sim {
     this.acc = { journeySum: 0, waitSum: 0, boardings: 0, loadSum: 0, loadN: 0 };
     this.stationBoard.clear();
     s.today = emptyDay(this.day);
+    this.checkGrants();
     // recovery assistance instead of game over
     if (s.mode === 'organic' && s.money < 0) {
       const grant = -s.money + 8e6;
@@ -353,6 +356,45 @@ export class Sim {
     }
     this.checkUnlocks(pop, d.trips);
     this.recordHistory();
+  }
+
+  grantMetrics(): GrantMetrics {
+    const s = this.s;
+    if (this.netDirty) this.rebuild();
+    const running = s.lines.filter((l) => s.trains.some((t) => t.lineId === l.id));
+    const stations = s.stations.filter((x) => x.kind === 'station');
+    const ids = new Set(stations.map((x) => x.id));
+    const linesAt = (id: number) => running.filter((l) => l.stops.includes(id)).length;
+    let trackKm = 0;
+    for (const g of this.cache.geom.values()) trackKm += g.length * 0.1;
+    return {
+      longestLine: Math.max(0, ...running.map((l) => new Set(l.stops.filter((id) => ids.has(id))).size)),
+      lines: running.length, trains: s.trains.length, stations: stations.length,
+      interchanges: stations.filter((x) => linesAt(x.id) >= 2).length, loops: running.filter((l) => l.loop).length,
+      elevated: stations.filter((x) => x.level === 'elevated').length, tunnel: stations.filter((x) => x.level === 'tunnel').length,
+      accessible: stations.filter((x) => x.up.accessible).length, depots: s.stations.filter((x) => x.up.depot).length,
+      trackKm, cbtc: s.segments.filter((x) => x.signal === 2).length,
+      heavyLines: running.filter((l) => l.stock === 'heavy').length, expressLines: running.filter((l) => l.stock === 'express').length,
+      trips: s.stats.at(-1)?.trips ?? 0, coverage: this.derived.coveredPop / Math.max(1, this.derived.population),
+    };
+  }
+
+  /** Pay out any active grant whose goal is now met. */
+  private checkGrants() {
+    const g = this.s.grants;
+    if (!g.active.length || this.s.mode !== 'organic') return;
+    const m = this.grantMetrics();
+    for (const id of g.active.slice()) {
+      const gr = GRANTS.find((x) => x.id === id);
+      if (!gr || m[gr.metric] < gr.target) continue;
+      g.active.splice(g.active.indexOf(id), 1);
+      g.done.push(id);
+      this.s.money += gr.reward;
+      this.s.today.funding += gr.reward;
+      // undo restores money from snapshots: keep the grant when an earlier build is undone
+      for (const snap of [...this.undoStack, ...this.redoStack]) snap.money += gr.reward;
+      this.notice('good', `Grant awarded: ${gr.name}. $${(gr.reward / 1e6).toFixed(0)}M added to funds.`);
+    }
   }
 
   private checkUnlocks(pop: number, trips: number) {
@@ -470,7 +512,7 @@ export class Sim {
 
   // ------------------------------------------------------------ commands
   apply(cmd: Command): CommandResult {
-    const undoable = cmd.type !== 'settings';
+    const undoable = cmd.type !== 'settings' && cmd.type !== 'applyGrant';
     const snap = undoable ? this.snapshot(describe(cmd)) : undefined;
     let res: CommandResult;
     try {
@@ -487,6 +529,7 @@ export class Sim {
     } else if (!res.ok && snap) {
       this.restore(snap); // roll back partial edits
     }
+    if (res.ok) this.checkGrants();
     return res;
   }
 
@@ -940,6 +983,15 @@ export class Sim {
         }
         return { ok: true, cost, id };
       }
+      case 'applyGrant': {
+        const g = s.grants;
+        if (s.mode !== 'organic') throw new Error('Grants are only offered in organic mode');
+        if (!GRANTS.some((x) => x.id === cmd.id)) throw new Error('Unknown grant');
+        if (g.done.includes(cmd.id) || g.active.includes(cmd.id)) throw new Error('Already applied for this grant');
+        if (g.active.length >= MAX_ACTIVE_GRANTS) throw new Error(`You can hold at most ${MAX_ACTIVE_GRANTS} grant applications at a time`);
+        g.active.push(cmd.id);
+        return { ok: true };
+      }
       case 'renameCity': {
         s.city.name = cmd.name.trim().slice(0, 40) || s.city.name;
         return { ok: true };
@@ -1087,6 +1139,7 @@ export function describe(cmd: Command): string {
     case 'unlockRegion': return 'Unlock region';
     case 'settings': return 'Settings';
     case 'renameCity': return 'Rename city';
+    case 'applyGrant': return 'Apply for grant';
     case 'batch': return cmd.label;
   }
 }

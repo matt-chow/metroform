@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DayStats, GameMode, HistoryFrame } from '../sim/types';
-import { UNLOCKS } from '../sim/types';
+import { GRANTS, MAX_ACTIVE_GRANTS, UNLOCKS } from '../sim/types';
 import type { GameClient, ClientState } from '../game/client';
 import { deleteSlot, exportFile, importFile, listSlots, readSlot, writeSlot, type SlotMeta } from '../game/storage';
 import type { SaveFile } from '../sim/serialize';
@@ -236,6 +236,46 @@ export function Settings({ client, s, prefs, setPrefs, onClose, onExport }: { cl
       <label className="toggle"><input type="checkbox" checked={prefs.theme === 'light'} onChange={(e) => setPrefs({ ...prefs, theme: e.target.checked ? 'light' : 'dark' })} /> Light map</label>
       <label className="toggle"><input type="checkbox" checked={prefs.quality === 'high'} onChange={(e) => setPrefs({ ...prefs, quality: e.target.checked ? 'high' : 'low' })} /> High quality shadows</label>
       <div className="actions"><button className="btn" onClick={onExport}>Export map image</button></div>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ grants
+export function Grants({ client, s, onClose, notify }: { client: GameClient; s: ClientState; onClose: () => void; notify: (t: string, err?: boolean) => void }) {
+  const info = s.info;
+  if (!info) return null;
+  const { active, done } = info.grants;
+  const full = active.length >= MAX_ACTIVE_GRANTS;
+  const status = (id: string) => (active.includes(id) ? 0 : done.includes(id) ? 2 : 1);
+  const list = [...GRANTS].sort((a, b) => status(a.id) - status(b.id));
+  const apply = async (id: string, name: string) => {
+    const r = await client.run({ type: 'applyGrant', id });
+    if (!r.ok) notify(r.error ?? 'Could not apply', true);
+    else if (!client.state.info?.grants.done.includes(id)) notify(`Applied for ${name}`);
+  };
+  return (
+    <Modal title="Grants" onClose={onClose} wide>
+      <p className="hint">Apply for up to {MAX_ACTIVE_GRANTS} grants at a time. Each pays out once when its goal is met; goals you already meet pay out as soon as you apply. Trip goals count yesterday's total.</p>
+      <div className="unlocks grants">
+        {list.map((g) => {
+          const st = status(g.id);
+          const cur = Math.min(info.grantProgress[g.metric], g.target);
+          const fmt = (v: number) => (g.metric === 'coverage' ? pct(v) : g.metric === 'trackKm' ? `${v.toFixed(1)} km` : num(v));
+          return (
+            <div key={g.id} className={`unlock${st === 2 ? ' on' : st === 0 ? ' active' : ''}`}>
+              <b>{g.name} <span className="mono">{money(g.reward)}</span></b>
+              <small>{g.desc}</small>
+              {st === 2 ? <span>Awarded</span> : (
+                <>
+                  <meter min={0} max={g.target} value={cur} aria-label={`${g.name} progress`} />
+                  <span>{fmt(cur)} / {fmt(g.target)}</span>
+                  {st === 0 ? <span className="pending">Applied · in progress</span> : <button className="btn small" disabled={full} title={full ? `You already have ${MAX_ACTIVE_GRANTS} active grants` : undefined} onClick={() => void apply(g.id, g.name)}>Apply</button>}
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </Modal>
   );
 }

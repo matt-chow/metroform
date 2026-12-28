@@ -7,7 +7,7 @@ import { SPEEDS } from '../game/protocol';
 import type { GameMode, TrackKind } from '../sim/types';
 import { ToolController, type ToolId } from './tools';
 import { Inspector } from './panels';
-import { Analytics, Help, History, NewGame, Saves, Settings, type Prefs } from './modals';
+import { Analytics, Grants, Help, History, NewGame, Saves, Settings, type Prefs } from './modals';
 import { clock, dayLabel, money, num } from './format';
 import type { DayStats } from '../sim/types';
 
@@ -49,7 +49,7 @@ function FundsCard({ today, yesterday, week, balance, debt, onClose }: { today: 
   );
 }
 
-type ModalId = 'analytics' | 'saves' | 'settings' | 'help' | 'history' | 'new' | null;
+type ModalId = 'analytics' | 'grants' | 'saves' | 'settings' | 'help' | 'history' | 'new' | null;
 
 const TOOLS: { id: ToolId; key: string; name: string; icon: ReactNode }[] = [
   { id: 'select', key: 'V', name: 'Select', icon: <path d="M6 4l11 6.5-5 1.2 3 5.8-2.2 1.1-3-5.8L6 16z" /> },
@@ -311,6 +311,7 @@ export function App() {
             </div>
             <nav className="menu">
               <button onClick={() => setModal('analytics')}>Analytics</button>
+              {!free && <button onClick={() => setModal('grants')}>Grants{info?.grants.active.length ? ` (${info.grants.active.length})` : ''}</button>}
               <button onClick={() => setModal('history')}>History</button>
               <button onClick={() => setModal('saves')}>Saves</button>
               <button onClick={() => setModal('settings')}>Settings</button>
@@ -392,6 +393,7 @@ export function App() {
           {modal === 'analytics' && <Analytics s={s} onClose={() => setModal(null)} />}
           {modal === 'saves' && <Saves client={client} s={s} onClose={() => setModal(null)} onLoaded={() => enterGame(0)} notify={(t, err) => toast(t, err ? 'warn' : 'good')} />}
           {modal === 'settings' && <Settings client={client} s={s} prefs={prefs} setPrefs={setPrefs} onClose={() => setModal(null)} onExport={() => void exportMap()} />}
+          {modal === 'grants' && <Grants client={client} s={s} onClose={() => setModal(null)} notify={(t, err) => toast(t, err ? 'warn' : 'good')} />}
           {modal === 'help' && <Help onClose={() => setModal(null)} />}
           {modal === 'history' && renderer && <History client={client} renderer={renderer} s={s} onClose={() => setModal(null)} />}
         </>

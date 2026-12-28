@@ -245,6 +245,13 @@ input[type='checkbox'] { accent-color: #dfe9f7; }
 .unlock small { color: var(--faint); font-size: 11px; }
 .unlock.on { border-color: rgba(159, 212, 176, 0.3); }
 .unlock.on span { color: var(--good); }
+.grants { margin-top: 10px; }
+.grants .unlock b { display: flex; justify-content: space-between; gap: 8px; }
+.grants .unlock b span { color: var(--good); font-weight: 600; }
+.grants .unlock.active { border-color: rgba(148, 189, 240, 0.4); }
+.grants .unlock .pending { color: #94bdf0; }
+.grants meter { width: 100%; height: 6px; margin-top: 4px; }
+.grants .btn { align-self: flex-start; margin-top: 4px; }
 .slots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .slots li { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: rgba(0, 0, 0, 0.2); padding: 9px 12px; border-radius: 8px; }
 .slots li > div:first-child { display: flex; flex-direction: column; min-width: 0; }

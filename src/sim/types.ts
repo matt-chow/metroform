@@ -185,6 +185,7 @@ export interface SimState {
   changes: { t: number; label: string }[];
   history: HistoryFrame[];
   nameCounter: number;
+  grants: { active: string[]; done: string[] };
 }
 
 export interface StockSpec {
@@ -233,4 +234,37 @@ export const UNLOCKS: { id: string; name: string; desc: string; pop: number; rid
   { id: 'express', name: 'Express stock', desc: 'Fast trains for long distances on high-speed track.', pop: 150000, riders: 20000 },
   { id: 'signal2', name: 'CBTC moving block', desc: 'Near-minimal headways with automation.', pop: 180000, riders: 30000 },
   { id: 'automation', name: 'Driverless operation', desc: 'Automated trains cut staffing costs. Needs CBTC on the whole line.', pop: 200000, riders: 40000 },
+];
+
+/** Network facts grant goals are measured against. Trip counts are yesterday's totals. */
+export interface GrantMetrics {
+  longestLine: number; lines: number; trains: number; stations: number; interchanges: number; loops: number;
+  elevated: number; tunnel: number; accessible: number; depots: number; trackKm: number; cbtc: number;
+  heavyLines: number; expressLines: number; trips: number; coverage: number;
+}
+
+export const MAX_ACTIVE_GRANTS = 2;
+
+/** Grants pay out once their goal is met; at most MAX_ACTIVE_GRANTS can be applied for at a time. */
+export const GRANTS: { id: string; name: string; desc: string; reward: number; metric: keyof GrantMetrics; target: number }[] = [
+  { id: 'basic', name: 'Basic metroway', desc: 'Run trains on a line with 5 stations.', reward: 35e6, metric: 'longestLine', target: 5 },
+  { id: 'second', name: 'Second line', desc: 'Run trains on 2 lines.', reward: 25e6, metric: 'lines', target: 2 },
+  { id: 'interchange', name: 'Change here', desc: 'Have a station served by 2 or more lines.', reward: 20e6, metric: 'interchanges', target: 1 },
+  { id: 'riders2k', name: 'Commuter favourite', desc: 'Carry 2,000 trips in a day.', reward: 20e6, metric: 'trips', target: 2000 },
+  { id: 'loop', name: 'Circle line', desc: 'Run trains on a loop line.', reward: 30e6, metric: 'loops', target: 1 },
+  { id: 'depot', name: 'Home for the fleet', desc: 'Build a depot at a station.', reward: 20e6, metric: 'depots', target: 1 },
+  { id: 'access', name: 'Step-free access', desc: 'Make 5 stations accessible.', reward: 25e6, metric: 'accessible', target: 5 },
+  { id: 'elevated', name: 'Sky rail', desc: 'Build 3 elevated stations.', reward: 30e6, metric: 'elevated', target: 3 },
+  { id: 'fleet', name: 'Fleet expansion', desc: 'Own 10 trains.', reward: 30e6, metric: 'trains', target: 10 },
+  { id: 'trunk', name: 'Trunk line', desc: 'Run trains on a line with 10 stations.', reward: 40e6, metric: 'longestLine', target: 10 },
+  { id: 'track20', name: 'Network builder', desc: 'Lay 20 km of track.', reward: 40e6, metric: 'trackKm', target: 20 },
+  { id: 'tunnel', name: 'Going underground', desc: 'Build 3 underground stations.', reward: 45e6, metric: 'tunnel', target: 3 },
+  { id: 'hub', name: 'Transfer hub', desc: 'Have 3 stations served by 2 or more lines.', reward: 45e6, metric: 'interchanges', target: 3 },
+  { id: 'four', name: 'Metro system', desc: 'Run trains on 4 lines.', reward: 50e6, metric: 'lines', target: 4 },
+  { id: 'coverage', name: 'Within reach', desc: 'Bring 40% of residents within walking distance of a station.', reward: 50e6, metric: 'coverage', target: 0.4 },
+  { id: 'riders10k', name: 'Rush hour', desc: 'Carry 10,000 trips in a day.', reward: 50e6, metric: 'trips', target: 10000 },
+  { id: 'heavy', name: 'Heavy haul', desc: 'Run heavy metro stock on a line.', reward: 50e6, metric: 'heavyLines', target: 1 },
+  { id: 'cbtc', name: 'Smart signalling', desc: 'Fit moving block (CBTC) on 10 track sections.', reward: 60e6, metric: 'cbtc', target: 10 },
+  { id: 'express', name: 'Express service', desc: 'Run express stock on a line.', reward: 60e6, metric: 'expressLines', target: 1 },
+  { id: 'riders50k', name: 'Megacity metro', desc: 'Carry 50,000 trips in a day.', reward: 100e6, metric: 'trips', target: 50000 },
 ];

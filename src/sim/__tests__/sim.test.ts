@@ -99,6 +99,26 @@ describe('simulation', () => {
     for (const t of sim.s.trains) expect(loadOf(t)).toBeLessThanOrEqual(trainCap(t, 'light') + 1e-6);
   });
 
+  it('pays grants on completion, instantly if already met, two at a time', () => {
+    const { sim, ids, lineId } = starter();
+    expect(sim.apply({ type: 'applyGrant', id: 'basic' }).ok).toBe(true);
+    expect(sim.apply({ type: 'applyGrant', id: 'fleet' }).ok).toBe(true);
+    expect(sim.apply({ type: 'applyGrant', id: 'second' }).ok).toBe(false); // two already active
+    const before = sim.s.money;
+    const s5 = station(sim, MAP_SIZE / 2 + 22, MAP_SIZE / 2);
+    expect(sim.apply({ type: 'extendLine', id: lineId, nodes: [s5], atStart: false, kind: 'surface' }).error).toBeUndefined();
+    expect(sim.s.grants.done).toContain('basic');
+    expect(sim.s.money).toBeGreaterThan(before + 30e6);
+    const afterGrant = sim.s.money;
+    sim.undo(); // undoing the extension keeps the grant money
+    expect(sim.s.money).toBeGreaterThan(afterGrant - 30e6);
+    expect(sim.apply({ type: 'applyGrant', id: 'basic' }).ok).toBe(false); // once only
+    expect(sim.apply({ type: 'applyGrant', id: 'second' }).ok).toBe(true);
+    sim.apply({ type: 'createLine', stops: [ids[0], ids[1]], kind: 'surface' });
+    expect(sim.s.grants.done).toContain('second');
+    expect(sim.s.grants.active).toEqual(['fleet']);
+  });
+
   it('round-trips through save files', () => {
     const { sim } = starter('save');
     sim.run(20000);

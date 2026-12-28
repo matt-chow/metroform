@@ -2,7 +2,7 @@ import type { Catchment } from '../sim/city';
 import type { Command, CommandResult, NewGameOptions } from '../sim/sim';
 import type { SaveFile } from '../sim/serialize';
 import type {
-  ActiveEvent, DayStats, District, GameMode, HistoryFrame, Line, Notice, Segment, Settings, Station, TrainState, TrainUpgrades,
+  ActiveEvent, DayStats, District, GameMode, GrantMetrics, HistoryFrame, Line, Notice, Segment, Settings, Station, TrainState, TrainUpgrades,
 } from '../sim/types';
 
 export interface TrainView { id: number; lineId: number; pattern: number; state: TrainState; cars: number; up: TrainUpgrades; load: number; cap: number; odo: number }
@@ -22,6 +22,7 @@ export interface InfoView {
   waiting: Record<number, number>; boardings: Record<number, number>; crowd: Record<string, number>; segFlow: Record<number, number>;
   headway: Record<string, number>; catchment: Record<number, Catchment>; population: number; jobs: number; coveredPop: number;
   access: Float32Array; covered: Uint8Array; changes: { t: number; label: string }[];
+  grants: { active: string[]; done: string[] }; grantProgress: GrantMetrics;
 }
 
 export interface FrameView { time: number; money: number; trains: Float32Array; speed: number }
