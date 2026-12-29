@@ -228,6 +228,19 @@ function LinePanel({ id, s, tools, free }: P & { id: number }) {
           {ends && <button className="btn" onClick={() => tools.startExtend(id, false)}>Extend from {s.cache!.stationById.get(line.stops[line.stops.length - 1])?.name}</button>}
           {line.stops.length >= 3 && <button className="btn" onClick={() => edit({ loop: !line.loop })}>{line.loop ? 'Make linear' : 'Make loop'}</button>}
         </div>
+        <h4>Track</h4>
+        {(['tier', 'signal'] as const).map((k) => {
+          const segs = [...s.cache!.segLines].filter(([, ls]) => ls.includes(id)).map(([sid]) => s.cache!.segById.get(sid)!).filter(Boolean);
+          const lvl = Math.min(...segs.map((g) => g[k]));
+          // like fleet upgrades: lift the weakest sections one step at a time
+          const todo = segs.filter((g) => g[k] === lvl && lvl < 2);
+          const cost = todo.reduce((a, g) => a + SEGMENT_UPGRADE_COST[k][lvl + 1] * (s.cache!.geom.get(g.id)?.length ?? 1), 0);
+          const locked = k === 'signal' && lvl < 2 && !s.net!.unlocks.includes(lvl === 0 ? 'signal1' : 'signal2');
+          const names = k === 'tier' ? TRACK_NAMES : SIGNAL_NAMES;
+          const value = !segs.length ? '—' : todo.length && todo.length < segs.length ? `${todo.length} of ${segs.length} sections ${names[lvl]}` : names[lvl];
+          return <Upgrade key={k} free={free} name={k === 'tier' ? 'Track quality, whole line' : 'Signalling, whole line'} value={value} cost={!segs.length || lvl >= 2 ? null : cost} disabled={locked} reason={locked ? 'Not unlocked yet' : undefined}
+            onBuy={() => run({ type: 'batch', label: k === 'tier' ? 'Upgrade line track' : 'Upgrade line signalling', cmds: todo.map((g) => ({ type: 'upgradeSegment', id: g.id, key: k })) })} />;
+        })}
         <h4>Timetable</h4>
         <div className="row-inputs">
           <label>Peak every <input type="number" min={0} max={60} value={line.headwayPeak} onChange={(e) => edit({ headwayPeak: Number(e.target.value) })} /> min</label>

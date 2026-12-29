@@ -56,12 +56,19 @@ function Chart({ title, series, fmt, height = 120 }: { title: string; series: { 
 export function Analytics({ s, onClose }: { s: ClientState; onClose: () => void }) {
   const info = s.info;
   const days: DayStats[] = useMemo(() => (info ? [...info.stats, info.today] : []), [info]);
+  const [tab, setTab] = useState<'overview' | 'waiting'>('overview');
+  const [at, setAt] = useState(-1);
   if (!info || !s.net || !s.cache) return null;
   const col = (k: keyof DayStats) => days.map((d) => d[k] as number);
   const net = s.net, cache = s.cache;
   const busiest = net.stations.filter((st) => st.kind === 'station').map((st) => ({ st, b: info.boardings[st.id] ?? 0, w: info.waiting[st.id] ?? 0 })).sort((a, b) => b.b - a.b).slice(0, 8);
   return (
     <Modal title="Analytics" onClose={onClose} wide>
+      <div className="tabs" role="tablist">
+        {(['overview', 'waiting'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'overview' ? 'Overview' : 'Where riders want to go'}</button>)}
+      </div>
+      {tab === 'waiting' && <WaitingTab s={s} at={at} setAt={setAt} />}
+      {tab === 'overview' && <>
       <div className="kpis">
         <div><span>Population</span><b>{num(info.population)}</b></div>
         <div><span>Within walk of a station</span><b>{pct(info.population ? info.coveredPop / info.population : 0)}</b></div>
@@ -116,8 +123,54 @@ export function Analytics({ s, onClose }: { s: ClientState; onClose: () => void 
           })}
         </div>
       </section>
+      </>}
     </Modal>
   );
+}
+
+// queues hold fractional riders; small ones would round to 0
+const riders = (n: number) => (n < 10 ? n.toFixed(1) : num(n));
+
+/** Live queues by destination: where riders are standing and where they are trying to get to. */
+function WaitingTab({ s, at, setAt }: { s: ClientState; at: number; setAt: (id: number) => void }) {
+  const info = s.info!, cache = s.cache!;
+  const name = (id: number) => cache.stationById.get(id)?.name ?? '?';
+  const pairs = info.waitingTo.filter(([a]) => at < 0 || a === at);
+  const byDest = new Map<number, number>();
+  for (const [, b, n] of pairs) byDest.set(b, (byDest.get(b) ?? 0) + n);
+  const dests = [...byDest].sort((x, y) => y[1] - x[1]).slice(0, 12);
+  const stations = s.net!.stations.filter((st) => st.kind === 'station' && (info.waiting[st.id] ?? 0) >= 0.1).sort((x, y) => (info.waiting[y.id] ?? 0) - (info.waiting[x.id] ?? 0));
+  return <>
+    <label className="field">Waiting at
+      <select value={at} onChange={(e) => setAt(Number(e.target.value))}>
+        <option value={-1}>All stations</option>
+        {stations.map((st) => <option key={st.id} value={st.id}>{st.name} · {riders(info.waiting[st.id])} waiting</option>)}
+      </select>
+    </label>
+    <p className="hint">Riders on platforms right now, by their final destination. Transferring riders count at the station they are changing at.</p>
+    <div className="two-col">
+      <section>
+        <h3>Busiest journeys</h3>
+        <table className="table">
+          <thead><tr><th>Waiting at</th><th>Going to</th><th>Riders</th></tr></thead>
+          <tbody>
+            {pairs.slice(0, 20).map(([a, b, n]) => <tr key={`${a}.${b}`}><td><button className="link" onClick={() => setAt(a)}>{name(a)}</button></td><td>{name(b)}</td><td>{riders(n)}</td></tr>)}
+            {!pairs.length && <tr><td colSpan={3} className="muted">Nobody is waiting</td></tr>}
+          </tbody>
+        </table>
+      </section>
+      <section>
+        <h3>Most wanted destinations</h3>
+        <table className="table">
+          <thead><tr><th>Station</th><th>Riders heading there</th></tr></thead>
+          <tbody>
+            {dests.map(([b, n]) => <tr key={b}><td>{name(b)}</td><td>{riders(n)}</td></tr>)}
+            {!dests.length && <tr><td colSpan={2} className="muted">Nobody is waiting</td></tr>}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  </>;
 }
 
 // ------------------------------------------------------------------ history
