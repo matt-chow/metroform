@@ -1,6 +1,6 @@
-import { CityDerived } from './city';
+import { CityDerived, lotPeople } from './city';
 import { RouteTables } from './routing';
-import { ActiveEvent, City, MAP_SIZE, SimState, Station, Z } from './types';
+import { ActiveEvent, BASE_ZONE, City, MAP_SIZE, SimState, Station, Z } from './types';
 
 // Hourly profiles (index = hour of day).
 const OUT = [0.003, 0.002, 0.001, 0.001, 0.003, 0.012, 0.045, 0.115, 0.13, 0.08, 0.045, 0.04, 0.045, 0.04, 0.035, 0.035, 0.04, 0.05, 0.06, 0.06, 0.05, 0.035, 0.02, 0.008];
@@ -31,7 +31,7 @@ export const gravity = (d: number) => 1 / (1 + (d / 28) ** 2);
 export interface DemandResult { generated: number; rejected: number; journeySum: number; perPair: Map<string, number> }
 
 /** Coarse per-block population for gravity denominators (destinations off-network). */
-export function blockTotals(city: City, perFloor: number[]) {
+export function blockTotals(city: City) {
   const res = new Float32Array(NB * NB);
   const jobs = TYPES.map(() => new Float32Array(NB * NB));
   for (let i = 0; i < city.floors.length; i++) {
@@ -39,8 +39,9 @@ export function blockTotals(city: City, perFloor: number[]) {
     if (!f) continue;
     const b = city.btype[i];
     const bi = Math.floor((i % MAP_SIZE) / BLOCK) + Math.floor(Math.floor(i / MAP_SIZE) / BLOCK) * NB;
-    if (b === Z.RES) res[bi] += f * perFloor[b];
-    else jobs[TYPES.indexOf(b as (typeof TYPES)[number])][bi] += f * perFloor[b];
+    const [r, j] = lotPeople(b, f);
+    res[bi] += r;
+    if (j) jobs[TYPES.indexOf(BASE_ZONE[b] as (typeof TYPES)[number])][bi] += j;
   }
   return { res, jobs };
 }

@@ -1,4 +1,4 @@
-import { CityDerived, deriveCity, growHour, PER_FLOOR, totals } from './city';
+import { CityDerived, deriveCity, growHour, totals } from './city';
 import { blockTotals, generateDemand } from './demand';
 import { updateEvents } from './events';
 import { Pt, projectOnPolyline } from './geometry';
@@ -14,9 +14,9 @@ import {
   DAY, DayStats, GameMode, Line, MAP_SIZE, Notice, PLATFORM_CARS, Settings, SimState, Station, STOCK, StockId,
   T, TICK, Train, TrackKind, TrainUpgrades, UNLOCKS, Z, StationUpgrades, REGIONS_PER_SIDE, REGION_SIZE, GRANTS, GrantMetrics, MAX_ACTIVE_GRANTS, riderSubsidy,
 } from './types';
-import { generateCity, idx, regionOf } from './worldgen';
+import { generateCity, idx, lotCells, raiseMegaTower, regionOf } from './worldgen';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const LINE_COLORS = ['#f2a7a0', '#9fd4b0', '#94bdf0', '#f3d38a', '#c4b2f0', '#f0b3d2', '#8fd6cf', '#f4bf94', '#b6d687', '#a9b6fb', '#e8e3d3', '#f59fb6'];
 export const TRAIN_STRIDE = 13;
 
@@ -134,7 +134,7 @@ export class Sim {
       }
     }
     this.derived = deriveCity(this.s, this.cache);
-    this.blocks = blockTotals(this.s.city, PER_FLOOR);
+    this.blocks = blockTotals(this.s.city);
     this.rebuildRoutes();
     this.netDirty = false;
     this.netVersion++;
@@ -337,6 +337,12 @@ export class Sim {
   private hourTick() {
     const s = this.s;
     const changed = growHour(s, this.rng, this.derived, this.cache.blocked);
+    const tower = raiseMegaTower(s.city, this.derived.population, this.rng, this.day, this.cache.blocked);
+    if (tower.length) {
+      changed.push(...tower);
+      const d = s.city.districts[s.city.district[tower[0]]];
+      this.notice('good', `A mega tower is rising in ${d?.name ?? s.city.name}: ${s.city.name} has passed ${Math.floor(this.derived.population / 1e6)}M residents.`, (tower[0] % MAP_SIZE) + 1, Math.floor(tower[0] / MAP_SIZE) + 1);
+    }
     for (const i of changed) this.changedCells.add(i);
     if (changed.length) this.cityVersion++;
     let reopened = false;
@@ -344,7 +350,7 @@ export class Sim {
     updateEvents(this);
     if (reopened) this.netDirty = true;
     this.derived = deriveCity(s, this.cache);
-    this.blocks = blockTotals(s.city, PER_FLOOR);
+    this.blocks = blockTotals(s.city);
   }
 
   private endOfDay() {
@@ -662,7 +668,7 @@ export class Sim {
   private demolishCells(cells: number[], snap?: Snapshot) {
     const c = this.s.city;
     let any = false;
-    for (const i of cells) {
+    for (const i of cells.flatMap((j) => lotCells(c, j))) { // a 2x2 building comes down whole
       if (!c.floors[i]) continue;
       snap?.cells.push([i, c.btype[i], c.floors[i], c.variant[i], c.built[i]]);
       c.btype[i] = 0;
@@ -689,7 +695,7 @@ export class Sim {
       if (xx < 0 || yy < 0 || xx >= MAP_SIZE || yy >= MAP_SIZE) continue;
       const t = c.terrain[idx(xx, yy)];
       if (t === T.WATER) water = true;
-      if (t === T.PARK) park = true;
+      if (t === T.PARK || t === T.FOREST) park = true;
     }
     const r = new Rng(seedRng(this.s.seed + ':name:' + this.s.nameCounter++));
     return stationName(r, district?.name ?? 'Central', c.zone[i] || district?.zone || Z.RES, water, park, new Set(this.s.stations.map((x) => x.name)));

@@ -8,6 +8,8 @@ const DARK = {
   water: '#124a80',
   waterEdge: '#1d5f96',
   park: [36, 56, 46] as RGB,
+  forest: [26, 44, 34] as RGB,
+  tree: '#2f5a3e',
   road: 'rgba(72, 80, 94, 0.6)',
   lockShade: 'rgba(8, 10, 14, 0.5)',
   lockHatch: 'rgba(160, 170, 190, 0.07)',
@@ -27,6 +29,8 @@ const LIGHT: typeof DARK = {
   water: '#6fa7cf',
   waterEdge: '#9cc4df',
   park: [178, 204, 168],
+  forest: [140, 176, 132],
+  tree: '#5f9460',
   road: 'rgba(150, 146, 136, 0.55)',
   lockShade: 'rgba(110, 112, 118, 0.3)',
   lockHatch: 'rgba(70, 76, 90, 0.08)',
@@ -41,7 +45,8 @@ export type MapTheme = 'dark' | 'light';
 export const setPalette = (t: MapTheme) => Object.assign(PAL, t === 'light' ? LIGHT : DARK);
 
 /** Muted facade colours per building type (index = zone id). */
-export const BUILDING_COLORS = ['#888888', '#b9b0a2', '#a79aa9', '#94a0b0', '#8a8d88', '#a8a58c', '#ad9590'];
+// ... school brick, hospital white, emergency red, mall, mixed use, stadium, mega tower glass; 14 = stadium turf
+export const BUILDING_COLORS = ['#888888', '#b9b0a2', '#a79aa9', '#94a0b0', '#8a8d88', '#a8a58c', '#ad9590', '#b08f74', '#d9d7d2', '#b5675c', '#a49cb3', '#b3a493', '#a2a7ad', '#8aa2bd', '#5f8f55'];
 
 /** District tints painted faintly on the ground (index = zone id). */
 export const ZONE_TINT: [number, number, number][] = [

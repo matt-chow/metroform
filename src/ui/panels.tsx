@@ -6,7 +6,8 @@ import { LINE_COLORS, regionLabel, type Command } from '../sim/sim';
 import {
   MAP_SIZE, PLATFORM_CARS, SIGNAL_NAMES, STOCK, TRACK_NAMES, TRAIN_UPGRADE_KEYS, ZONE_NAMES, type Line, type StockId, type TrainUpgrades,
 } from '../sim/types';
-import { PER_FLOOR } from '../sim/city';
+import { lotPeople } from '../sim/city';
+import { lotCells } from '../sim/worldgen';
 import type { ClientState } from '../game/client';
 import type { Selection, ToolController } from './tools';
 import type { JourneyLeg } from '../sim/routing';
@@ -356,12 +357,14 @@ function BuildingPanel({ cell, s, tools }: P & { cell: number }) {
   if (!city || !init) return null;
   const type = city.btype[cell], floors = city.floors[cell];
   const d = init.districts[init.district[cell]];
-  const people = floors * PER_FLOOR[type];
+  const [res, jobs] = lotPeople(type, floors);
+  const cells = lotCells(city, cell).length;
   return (
     <Panel title={ZONE_NAMES[type] ?? 'Building'} onClose={() => tools.select(null)} sub={d?.name}>
       <div className="stats">
         <Stat k="Floors" v={floors} />
-        <Stat k={type === 1 ? 'Residents' : 'Jobs / visitors'} v={num(people)} />
+        {res > 0 && <Stat k="Residents" v={num(res * cells)} />}
+        {(jobs > 0 || !res) && <Stat k="Jobs / visitors" v={num(jobs * cells)} />}
         <Stat k="Built" v={`Day ${city.built[cell] + 1}`} />
         <Stat k="Grid" v={`${cell % MAP_SIZE}, ${Math.floor(cell / MAP_SIZE)}`} />
       </div>

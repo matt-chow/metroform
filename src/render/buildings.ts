@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { MAP_SIZE, Z } from '../sim/types';
+import { BASE_ZONE, BIG, lotCorner, lotSize, MAP_SIZE, Z } from '../sim/types';
 import { BUILDING_COLORS } from './palette';
 
 export const FLOOR_H = 0.13;
+const GREEN = 14; // colour slot for turf and playing fields
 
 const HEAD = /* glsl */ `
 attribute vec3 aOffset;
@@ -38,7 +39,7 @@ varying vec3 vBox;
 varying vec4 vInfo;
 varying vec3 vNrm;
 varying vec3 vCol;
-uniform float uLit[7];
+uniform float uLit[15];
 uniform float uWindow;
 float hash13(vec3 p) {
   p = fract(p * 0.1031);
@@ -63,7 +64,7 @@ const FRAG = /* glsl */ `
   vec2 cell = vec2(floor(cu), floor(fy));
   vec2 f = vec2(fract(cu), fract(fy));
   int type = int(vInfo.z + 0.5);
-  float wide = type == 2 || type == 6 ? 0.08 : 0.24;
+  float wide = type == 2 || type == 6 || type == 10 || type == 12 ? 0.08 : 0.24;
   float win = step(wide, f.x) * step(f.x, 1.0 - wide) * step(0.3, f.y) * step(f.y, 0.8);
   win *= side * step(0.5, fy) * step(fy, floors - 0.1);
   if (type == 4) win *= step(0.5, fract(cell.x * 0.5));
@@ -97,10 +98,12 @@ interface Box { x: number; y: number; z: number; w: number; h: number; d: number
 
 /** Architectural massing for one lot. Deterministic from variant. */
 export function massing(x: number, y: number, type: number, floors: number, v: number, out: Box[]) {
-  const cx = x + 0.5, cz = y + 0.5;
+  const big = BIG.has(type);
+  if (big && lotCorner(type, v)) return; // multi-lot buildings are drawn once, from their anchor corner
+  const cx = x + lotSize(type) / 2, cz = y + lotSize(type) / 2;
   const H = floors * FLOOR_H + 0.04;
   const jx = ((v & 7) / 7 - 0.5) * 0.08, jz = (((v >> 3) & 7) / 7 - 0.5) * 0.08;
-  const swap = (v >> 6) & 1;
+  const swap = big ? 0 : (v >> 6) & 1;
   const style = (n: number) => ((v * 73 + 19) % 251) % n; // architectural style, decorrelated from the jitter bits
   const add = (ox: number, oz: number, w: number, d: number, y0: number, h: number, f: number, t = type) =>
     out.push({ x: cx + ox, y: y0, z: cz + oz, w: swap ? d : w, h, d: swap ? w : d, floors: Math.max(1, f), type: t });
@@ -220,6 +223,51 @@ export function massing(x: number, y: number, type: number, floors: number, v: n
       add(0, 0, 0.88, 0.8, 0, H * 0.75, Math.max(1, floors - 1));
       add(0, 0, 0.5, 0.46, H * 0.75, H * 0.25 + 0.06, 1);
       break;
+    case Z.SCHOOL:
+      if (style(2)) { add(0, -0.24, 0.84, 0.3, 0, H, floors); add(-0.27, 0.14, 0.28, 0.5, 0, H, floors); add(0.27, 0.14, 0.28, 0.5, 0, H * 0.8, floors - 1); } // courtyard school
+      else { add(-0.14, 0, 0.56, 0.8, 0, H, floors); add(0.3, -0.18, 0.3, 0.4, 0, H * 0.65, 1); } // block with a sports hall
+      add(0.28, 0.28, 0.32, 0.32, 0, 0.02, 1, GREEN); // playing field
+      break;
+    case Z.CIVIC:
+      if (style(2)) { add(0, 0.1, 0.86, 0.62, 0, H, floors); add(0.3, -0.32, 0.16, 0.16, 0, H + 0.32, floors + 2); } // fire station with drill tower
+      else { add(jx, -0.08, 0.72, 0.56, 0, H, floors); add(jx, 0.3, 0.5, 0.2, 0, H * 0.5, 1); spire(jx + 0.2, -0.2, H, 0.35); } // police station with mast
+      break;
+    case Z.HOSPITAL:
+      add(0, 0, 1.76, 1.6, 0, pod, 2); // outpatient podium
+      add(-0.32, 0, 0.66, 1.36, pod, H - pod, floors - 2); // ward block
+      add(0.48, -0.32, 0.62, 0.56, pod, (H - pod) * 0.6, Math.round((floors - 2) * 0.6));
+      add(-0.32, 0, 0.36, 0.36, H, 0.03, 1, Z.NONE); // helipad
+      break;
+    case Z.MALL:
+      add(0, 0.1, 1.8, 1.4, 0, H, floors);
+      add(-0.55, 0.1, 0.6, 0.6, H, 0.2, 1); // atrium skylight
+      add(0.55, 0.3, 0.56, 0.7, 0, H + 0.18, floors + 1); // anchor store
+      add(0, -0.82, 1.8, 0.3, 0, 0.02, 1, Z.NONE); // car park
+      break;
+    case Z.STADIUM:
+      add(0, 0, 1.9, 1.4, 0, 0.03, 1, GREEN); // pitch
+      add(0, -1.08, 2.7, 0.56, 0, H, floors); add(0, 1.08, 2.7, 0.56, 0, H, floors);
+      add(-1.24, 0, 0.42, 1.6, 0, H * 0.8, floors - 1); add(1.24, 0, 0.42, 1.6, 0, H * 0.8, floors - 1);
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) spire(sx * 1.3, sz * 1.18, H, 0.75); // floodlights
+      break;
+    case Z.TOWER:
+      add(0, 0, 1.8, 1.8, 0, pod * 2, 4, Z.COM);
+      if (style(2)) spire(0, 0, tiers(0, 0, 1.2, 1.2, pod * 2, floors - 4, [0.42, 0.28, 0.18, 0.12], 0.8), 2.4); // tapered supertall
+      else { // twin towers with a skybridge
+        tiers(-0.42, 0, 0.7, 0.8, pod * 2, floors - 4, [0.8, 0.2], 0.75);
+        tiers(0.42, 0, 0.7, 0.8, pod * 2, floors - 4, [0.8, 0.2], 0.75);
+        add(0, 0, 0.3, 0.3, H * 0.55, FLOOR_H * 2, 2);
+      }
+      break;
+    case Z.MIX: { // shops at street level, homes above
+      const g = FLOOR_H + 0.04;
+      add(0, 0, 0.9, 0.82, 0, g, 1, Z.COM);
+      if (floors > 1) {
+        if (style(2)) add(jx, jz, 0.82, 0.7, g, H - g, floors - 1, Z.RES);
+        else { add(jx, -0.14, 0.82, 0.46, g, H - g, floors - 1, Z.RES); add(jx, 0.26, 0.82, 0.3, g, (H - g) * 0.6, Math.round((floors - 1) * 0.6), Z.RES); }
+      }
+      break;
+    }
     default:
       add(0, 0, 0.6, 0.6, 0, H, floors);
   }
@@ -243,7 +291,7 @@ export class Buildings {
   private shown = new Uint8Array(MAP_SIZE * MAP_SIZE); // floors currently displayed per cell
   private shownType = new Uint8Array(MAP_SIZE * MAP_SIZE);
   private anim = new Map<number, { t0: number; oldType: number; oldFloors: number }>();
-  uniforms = { uLit: { value: [0, 0, 0, 0, 0, 0, 0] }, uWindow: { value: 1 } };
+  uniforms = { uLit: { value: new Array<number>(15).fill(0) }, uWindow: { value: 1 } };
 
   constructor() {
     const base = new RoundedBoxGeometry(1, 1, 1, 2, 0.1);
@@ -288,6 +336,7 @@ export class Buildings {
       for (const i of changed) {
         const was = this.shown[i], wasType = this.shownType[i];
         if (!floors[i] || !btype[i]) continue;
+        if (!was && lotCorner(btype[i], variant[i])) continue; // no instances here to finish an animation
         const prev = this.anim.get(i);
         if (!was || !wasType || (prev && !prev.oldFloors)) this.anim.set(i, { t0: prev?.t0 ?? now, oldType: 0, oldFloors: 0 }); // still rising: keep rising
         // taller or different building: the old structure comes down first (keep the original if already mid-demolition)
@@ -367,7 +416,7 @@ export class Buildings {
   setTime(hour: number, night: number) {
     const h = hour;
     const between = (a: number, b: number) => (a <= b ? h >= a && h < b : h >= a || h < b);
-    this.uniforms.uLit.value = [
+    const lit = [
       0,
       between(18, 23.5) ? 0.55 : between(6, 8.5) ? 0.32 : between(23.5, 6) ? 0.1 : 0.1,
       between(9, 21) ? 0.55 : 0.08,
@@ -376,6 +425,8 @@ export class Buildings {
       between(8, 22) ? 0.45 : 0.06,
       between(17, 2) ? 0.75 : 0.15,
     ];
+    // newer types follow their demand category; hospitals and emergency services never close
+    this.uniforms.uLit.value = [...BASE_ZONE.map((z, t) => (t === Z.HOSPITAL || t === Z.CIVIC ? 0.6 : lit[z])), 0];
     this.uniforms.uWindow.value = 0.12 + 1.25 * night;
   }
 }

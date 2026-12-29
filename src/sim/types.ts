@@ -6,11 +6,19 @@ export const REGION_SIZE = 32;
 export const REGIONS_PER_SIDE = MAP_SIZE / REGION_SIZE;
 
 /** Zone / building type ids. Index 0 means "none". */
-export const Z = { NONE: 0, RES: 1, COM: 2, OFF: 3, IND: 4, UNI: 5, ENT: 6 } as const;
+export const Z = { NONE: 0, RES: 1, COM: 2, OFF: 3, IND: 4, UNI: 5, ENT: 6, SCHOOL: 7, HOSPITAL: 8, CIVIC: 9, MALL: 10, MIX: 11, STADIUM: 12, TOWER: 13 } as const;
 export type ZoneId = (typeof Z)[keyof typeof Z];
-export const ZONE_NAMES = ['None', 'Residential', 'Commercial', 'Office', 'Industrial', 'University', 'Entertainment'];
+export const ZONE_NAMES = ['None', 'Residential', 'Commercial', 'Office', 'Industrial', 'University', 'Entertainment', 'School', 'Hospital', 'Emergency services', 'Shopping mall', 'Mixed use', 'Stadium', 'Mega tower'];
+/** Demand category (zones 1-6) whose trip profile each building type's jobs and visitors follow. */
+export const BASE_ZONE = [0, 1, 2, 3, 4, 5, 6, 5, 3, 3, 2, 2, 6, 3];
+/** Buildings spanning several lots: stadiums 3x3, the rest 2x2. Each cell stores its place (dx + size * dy) in its low variant bits; 0 (top-left) is the anchor. */
+export const BIG = new Set<number>([Z.HOSPITAL, Z.MALL, Z.STADIUM, Z.TOWER]);
+export const lotSize = (b: number) => (b === Z.STADIUM ? 3 : BIG.has(b) ? 2 : 1);
+export const lotCorner = (b: number, v: number) => (lotSize(b) === 3 ? v & 15 : lotSize(b) === 2 ? v & 3 : 0);
+/** One mega tower rises per this many residents. */
+export const MEGA_POP = 1_000_000;
 
-export const T = { LAND: 0, WATER: 1, PARK: 2 } as const;
+export const T = { LAND: 0, WATER: 1, PARK: 2, FOREST: 3 } as const;
 
 export type GameMode = 'organic' | 'sandbox' | 'zen';
 
@@ -228,11 +236,11 @@ export const DAY = 86400;
 export const TICK = 2; // sim seconds per step
 
 export const UNLOCKS: { id: string; name: string; desc: string; pop: number; riders: number }[] = [
-  { id: 'elevated', name: 'Elevated viaducts', desc: 'Build tracks and stations above the street.', pop: 0, riders: 1500 },
   { id: 'tunnel', name: 'Tunnel boring', desc: 'Build underground tracks and stations.', pop: 60000, riders: 4000 },
   { id: 'heavy', name: 'Heavy metro stock', desc: 'Longer, higher capacity trains.', pop: 90000, riders: 9000 },
   { id: 'signal1', name: 'Short block signalling', desc: 'Closer headways on upgraded track.', pop: 80000, riders: 7000 },
   { id: 'express', name: 'Express stock', desc: 'Fast trains for long distances on high-speed track.', pop: 150000, riders: 20000 },
+  { id: 'elevated', name: 'Elevated viaducts', desc: 'Build tracks and stations above the street.', pop: 165000, riders: 25000 },
   { id: 'signal2', name: 'CBTC moving block', desc: 'Near-minimal headways with automation.', pop: 180000, riders: 30000 },
   { id: 'automation', name: 'Driverless operation', desc: 'Automated trains cut staffing costs. Needs CBTC on the whole line.', pop: 200000, riders: 40000 },
 ];

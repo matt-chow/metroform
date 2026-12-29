@@ -115,7 +115,7 @@ export function Analytics({ s, onClose, onRoute }: { s: ClientState; onClose: ()
         </section>
       </div>
       <section>
-        <h3>Milestones</h3>
+        <h3>Technologies</h3>
         <div className="unlocks">
           {UNLOCKS.map((u) => {
             const on = net.unlocks.includes(u.id);

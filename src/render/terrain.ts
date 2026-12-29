@@ -23,6 +23,35 @@ export class Terrain {
     this.mesh.rotation.x = -Math.PI / 2;
     this.mesh.position.set(MAP_SIZE / 2, 0, MAP_SIZE / 2);
     this.mesh.receiveShadow = true;
+    this.trees.castShadow = true;
+    this.trees.frustumCulled = false; // instance bounds would go stale as trees are replanted
+    this.trees.count = 0;
+  }
+
+  /** Trees for parks (sparse) and forests (dense), jittered deterministically per cell. */
+  trees = new THREE.InstancedMesh(new THREE.ConeGeometry(0.13, 0.36, 6).translate(0, 0.18, 0), new THREE.MeshStandardMaterial({ roughness: 1 }), MAP_SIZE * MAP_SIZE * 3);
+
+  private plantTrees(city: City) {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
+    (this.trees.material as THREE.MeshStandardMaterial).color.set(PAL.tree);
+    let n = 0;
+    for (let i = 0; i < city.terrain.length; i++) {
+      const t = city.terrain[i];
+      if (t !== T.PARK && t !== T.FOREST) continue;
+      let h = (i * 2654435761) >>> 0;
+      const rnd = () => ((h = (h * 1103515245 + 12345) >>> 0) >>> 8) / 16777216;
+      const count = t === T.FOREST ? 3 : rnd() < 0.5 ? 1 : 0;
+      for (let k = 0; k < count; k++) {
+        const sc = 0.7 + rnd() * 0.7;
+        p.set((i % MAP_SIZE) + 0.15 + rnd() * 0.7, 0, Math.floor(i / MAP_SIZE) + 0.15 + rnd() * 0.7);
+        s.set(sc, sc * (0.8 + rnd() * 0.6), sc);
+        this.trees.setMatrixAt(n, m.compose(p, q, s));
+        this.trees.setColorAt(n++, col.setScalar(0.8 + rnd() * 0.4));
+      }
+    }
+    this.trees.count = n;
+    this.trees.instanceMatrix.needsUpdate = true;
+    if (this.trees.instanceColor) this.trees.instanceColor.needsUpdate = true;
   }
 
   /** 0 = day, 1 = night: dim blue moonlight would otherwise blur land and water together. */
@@ -32,6 +61,7 @@ export class Terrain {
 
   draw(city: City) {
     const N = MAP_SIZE;
+    this.plantTrees(city);
     const ctx = this.canvas.getContext('2d')!;
     // base land per cell, painted small then scaled up smoothly for soft district blends
     const small = document.createElement('canvas');
@@ -43,8 +73,8 @@ export class Terrain {
       const locked = !city.regionUnlocked[Math.floor(y / REGION_SIZE) * REGIONS_PER_SIDE + Math.floor(x / REGION_SIZE)];
       const base = locked ? PAL.landLocked : PAL.land;
       const tint = ZONE_TINT[city.zone[i]] ?? ZONE_TINT[0];
-      const park = city.terrain[i] === T.PARK;
-      const c = park ? PAL.park : base;
+      const park = city.terrain[i] === T.PARK || city.terrain[i] === T.FOREST;
+      const c = city.terrain[i] === T.FOREST ? PAL.forest : park ? PAL.park : base;
       const k = locked ? 0.4 : 1;
       const grain = ((x * 73856093) ^ (y * 19349663)) & 3;
       img.data[i * 4] = c[0] + (park ? 0 : tint[0] * k) + grain;

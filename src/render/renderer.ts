@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { distToPolyline } from '../sim/geometry';
 import { buildCache, type NetCache } from '../sim/net';
-import { MAP_SIZE, T, Z, type City, type HistoryFrame, type Station } from '../sim/types';
-import { PER_FLOOR } from '../sim/city';
+import { MAP_SIZE, T, type City, type HistoryFrame, type Station } from '../sim/types';
+import { lotPeople } from '../sim/city';
 import { unb64 } from '../sim/sim';
 import type { GameClient } from '../game/client';
 import { Buildings } from './buildings';
@@ -77,7 +77,7 @@ export class MapRenderer {
     const sea = this.sea;
     sea.rotation.x = -Math.PI / 2;
     sea.position.set(MAP_SIZE / 2, -0.05, MAP_SIZE / 2);
-    this.scene.add(sea, this.terrain.mesh, this.overlay.mesh, this.buildings.mesh, this.network.group, this.trains.mesh, this.hemi, this.sun, this.sun.target);
+    this.scene.add(sea, this.terrain.mesh, this.terrain.trees, this.overlay.mesh, this.buildings.mesh, this.network.group, this.trains.mesh, this.hemi, this.sun, this.sun.target);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0004;
@@ -205,9 +205,9 @@ export class MapRenderer {
       this.overlay.paint((i) => {
         const f = city.floors[i];
         if (!f) return null;
-        const people = f * PER_FLOOR[city.btype[i]];
-        const t = Math.min(1, Math.sqrt(people / 2400));
-        const isRes = city.btype[i] === Z.RES;
+        const [res, jobs] = lotPeople(city.btype[i], f);
+        const t = Math.min(1, Math.sqrt((res + jobs) / 2400));
+        const isRes = res >= jobs;
         const c: [number, number, number] = isRes ? [120, 190, 255] : [255, 170, 110];
         return [c[0], c[1], c[2], 40 + t * 190];
       });

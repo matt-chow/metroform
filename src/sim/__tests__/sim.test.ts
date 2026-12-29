@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '../sim';
+import { Rng } from '../rng';
 import { deserialize, serialize } from '../serialize';
-import { T, MAP_SIZE, DAY, TICK } from '../types';
-import { idx } from '../worldgen';
+import { T, MAP_SIZE, DAY, TICK, Z, MEGA_POP } from '../types';
+import { centrality, idx, lotCells, raiseMegaTower, sprout } from '../worldgen';
+import { lotPeople } from '../city';
 import { octilinear, fillet } from '../geometry';
 import { patternCycle } from '../net';
 import { loadOf, trainCap, trainLen } from '../trains';
@@ -287,5 +289,74 @@ describe('simulation', () => {
     sim.run(86400);
     expect(sim.s.money).toBeGreaterThan(0);
     expect(sim.s.debt).toBeGreaterThan(0);
+  });
+});
+
+describe('city buildings', () => {
+  it('grows forests, civic and mixed-use buildings, with low-rise shops', () => {
+    const sim = Sim.create({ seed: 'buildings', mode: 'zen' });
+    sim.run(8 * 86400);
+    const c = sim.s.city;
+    const count = (b: number) => c.btype.filter((x) => x === b).length;
+    expect(c.terrain.some((t) => t === T.FOREST)).toBe(true);
+    for (let i = 0; i < c.terrain.length; i++) if (c.terrain[i] === T.FOREST) expect(c.zone[i]).toBe(Z.NONE); // woods only on undevelopable land
+    expect(count(Z.MIX)).toBeGreaterThan(0);
+    expect(count(Z.SCHOOL) + count(Z.CIVIC) + count(Z.HOSPITAL)).toBeGreaterThan(0);
+    for (let i = 0; i < c.btype.length; i++) if (c.btype[i] === Z.COM) expect(c.floors[i]).toBeLessThanOrEqual(9);
+    expect(lotPeople(Z.MIX, 4)).toEqual([3 * 120, 90]);
+  });
+
+  it('raises a 2x2 mega tower per million residents, and demolishes it whole', () => {
+    const sim = Sim.create({ seed: 'tower', mode: 'sandbox' });
+    const c = sim.s.city;
+    expect(raiseMegaTower(c, MEGA_POP - 1, sim.rng, 0, new Set())).toEqual([]);
+    const t = raiseMegaTower(c, MEGA_POP, sim.rng, 0, new Set());
+    expect(t.length).toBe(4);
+    expect(t.map((j) => c.variant[j] & 3)).toEqual([0, 1, 2, 3]);
+    for (const j of t) { expect(c.btype[j]).toBe(Z.TOWER); expect(lotCells(c, j)).toEqual(t); }
+    expect(raiseMegaTower(c, MEGA_POP * 1.5, sim.rng, 0, new Set())).toEqual([]);
+    const corner = t[3];
+    const r = sim.apply({ type: 'buildStation', x: (corner % MAP_SIZE) + 0.5, y: Math.floor(corner / MAP_SIZE) + 0.5, level: 'surface', kind: 'station' });
+    expect(r.error).toBeUndefined();
+    for (const j of t) expect(c.floors[j]).toBe(0);
+  });
+
+  it('builds 3x3 arenas downtown, and demolishes them whole', () => {
+    const sim = Sim.create({ seed: 'arena', mode: 'sandbox' });
+    const c = sim.s.city;
+    const N = MAP_SIZE;
+    const always = { next: () => 0, int: (a: number) => a } as unknown as Rng;
+    const free = (x: number, y: number) => [0, 1, 2].every((dy) => [0, 1, 2].every((dx) => { const j = idx(x + dx, y + dy); return !c.btype[j] && c.terrain[j] === T.LAND && c.zone[j]; }));
+    let at = -1;
+    for (let i = 0; i < N * N && at < 0; i++) if (c.zone[i] === Z.ENT && centrality(c, i) > 0.5 && free(i % N, Math.floor(i / N))) at = i;
+    expect(at).toBeGreaterThanOrEqual(0);
+    const cells = sprout(c, at % N, Math.floor(at / N), centrality(c, at), always, 0, new Set());
+    expect(cells.length).toBe(9);
+    for (const j of cells) { expect(c.btype[j]).toBe(Z.STADIUM); expect(lotCells(c, j)).toEqual(cells); }
+    const r = sim.apply({ type: 'buildStation', x: (cells[8] % N) + 0.5, y: Math.floor(cells[8] / N) + 0.5, level: 'surface', kind: 'station' });
+    expect(r.error).toBeUndefined();
+    for (const j of cells) expect(c.floors[j]).toBe(0);
+  });
+
+  it('brings v1 saves up to date: forests, low-rise shops and mixed use', () => {
+    const sim = Sim.create({ seed: 'oldsave', mode: 'zen' });
+    sim.run(4 * 86400);
+    const c = sim.s.city;
+    for (let i = 0; i < c.terrain.length; i++) {
+      if (c.terrain[i] === T.FOREST) c.terrain[i] = T.PARK;
+      if (c.btype[i] === Z.MIX) c.btype[i] = Z.RES;
+      if (c.btype[i] === Z.COM) c.floors[i] = 12;
+    }
+    const file = JSON.parse(JSON.stringify(serialize(sim.s)));
+    file.version = 1;
+    const up = deserialize(file).city;
+    file.version = 2; // stamped current before forests existed
+    expect(deserialize(file).city.terrain.includes(T.FOREST)).toBe(true);
+    expect(up.terrain.some((t) => t === T.FOREST)).toBe(true);
+    expect(up.btype.some((b) => b === Z.MIX)).toBe(true);
+    for (let i = 0; i < up.btype.length; i++) {
+      if (up.btype[i] === Z.COM) expect(up.floors[i]).toBeLessThanOrEqual(6);
+      if (up.terrain[i] === T.FOREST) expect(up.btype[i]).toBe(0);
+    }
   });
 });

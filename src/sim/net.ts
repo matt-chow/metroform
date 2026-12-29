@@ -1,5 +1,5 @@
 import { fillet, octilinear, polyline, Polyline, Pt } from './geometry';
-import { idx, regionOf } from './worldgen';
+import { idx, lotCells, regionOf } from './worldgen';
 import { City, Line, MAP_SIZE, Segment, SimState, Station, STOCK, T, TrackKind, KMH, TRACK_SPEED, Train } from './types';
 
 export interface Leg { seg: number; dir: 1 | -1; from: number; to: number; length: number; stop: boolean }
@@ -150,14 +150,16 @@ export function estimateTrack(city: City, path: Pt[], kind: TrackKind, unlocks: 
   const cells = cellsAlong(path);
   const errors: string[] = [], warnings: string[] = [];
   let bridgeCells = 0, comp = 0;
-  const demolish: number[] = [];
+  const razed = new Set<number>();
   let locked = false;
   for (const i of cells) {
     const x = i % MAP_SIZE, y = Math.floor(i / MAP_SIZE);
     if (!city.regionUnlocked[regionOf(x, y)]) locked = true;
     if (city.terrain[i] === T.WATER) bridgeCells++;
-    if (kind === 'surface' && city.floors[i] > 0) { demolish.push(i); comp += city.floors[i] * COMPENSATION_PER_FLOOR; }
+    if (kind === 'surface' && city.floors[i] > 0) for (const j of lotCells(city, i)) razed.add(j);
   }
+  const demolish = [...razed];
+  for (const j of demolish) comp += city.floors[j] * COMPENSATION_PER_FLOOR;
   if (locked && !ignoreLocks) errors.push('Route enters a locked region');
   if (kind !== 'surface' && !unlocks.includes(kind) && !ignoreLocks) errors.push(`${kind === 'tunnel' ? 'Tunnels' : 'Elevated track'} not unlocked yet`);
   if (pl.length < 1) errors.push('Track too short');
@@ -180,7 +182,10 @@ export function estimateStation(city: City, x: number, y: number, level: TrackKi
   if (level !== 'surface' && !unlocks.includes(level) && !ignoreLocks) errors.push(`${level === 'tunnel' ? 'Underground' : 'Elevated'} stations not unlocked yet`);
   let cost = STATION_COST[level];
   const demolish: number[] = [];
-  if (level === 'surface' && city.floors[i] > 0) { demolish.push(i); cost += city.floors[i] * COMPENSATION_PER_FLOOR; warnings.push('Demolishes a building'); }
+  if (level === 'surface' && city.floors[i] > 0) {
+    for (const j of lotCells(city, i)) { demolish.push(j); cost += city.floors[j] * COMPENSATION_PER_FLOOR; }
+    warnings.push('Demolishes a building');
+  }
   return { cost, length: 0, demolish, bridgeCells: 0, errors, warnings };
 }
 
