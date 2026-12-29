@@ -54,6 +54,13 @@ export class Terrain {
     if (this.trees.instanceColor) this.trees.instanceColor.needsUpdate = true;
   }
 
+  private cone = this.trees.geometry;
+  private lowCone = new THREE.ConeGeometry(0.13, 0.36, 4).translate(0, 0.18, 0);
+  setLowPoly(on: boolean) {
+    this.trees.geometry = on ? this.lowCone : this.cone;
+    this.trees.castShadow = !on;
+  }
+
   /** 0 = day, 1 = night: dim blue moonlight would otherwise blur land and water together. */
   setNight(night: number) {
     (this.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.45 * night;

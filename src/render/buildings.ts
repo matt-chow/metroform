@@ -20,7 +20,11 @@ varying vec3 vCol;
 
 const VERTEX = /* glsl */ `
 vec3 sgn = sign(position);
+#ifdef LOWPOLY
+float rr = 0.0; // plain box: no bevel to inset
+#else
 float rr = min(0.06, min(aBox.x, aBox.z) * 0.25);
+#endif
 vec3 transformed;
 transformed.x = sgn.x * (aBox.x * 0.5 - rr) + normal.x * rr;
 transformed.z = sgn.z * (aBox.z * 0.5 - rr) + normal.z * rr;
@@ -294,11 +298,8 @@ export class Buildings {
   uniforms = { uLit: { value: new Array<number>(15).fill(0) }, uWindow: { value: 1 } };
 
   constructor() {
-    const base = new RoundedBoxGeometry(1, 1, 1, 2, 0.1);
     this.geo = new THREE.InstancedBufferGeometry();
-    this.geo.index = base.index;
-    this.geo.setAttribute('position', base.getAttribute('position'));
-    this.geo.setAttribute('normal', base.getAttribute('normal'));
+    this.useBase(this.rounded);
     this.ensure(4096);
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.0, emissive: 0x000000 });
     patch(mat, true, this.uniforms);
@@ -309,6 +310,23 @@ export class Buildings {
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
+  }
+
+  private rounded = new RoundedBoxGeometry(1, 1, 1, 2, 0.1);
+  private box = new THREE.BoxGeometry(1, 1, 1);
+  private useBase(base: THREE.BufferGeometry) {
+    this.geo.index = base.index;
+    this.geo.setAttribute('position', base.getAttribute('position'));
+    this.geo.setAttribute('normal', base.getAttribute('normal'));
+  }
+
+  /** Plain 12-triangle boxes instead of bevelled ones. */
+  setLowPoly(on: boolean) {
+    this.useBase(on ? this.box : this.rounded);
+    for (const m of [this.mesh.material as THREE.Material, this.mesh.customDepthMaterial!]) {
+      if (on) m.defines = { ...m.defines, LOWPOLY: '' }; else delete m.defines?.LOWPOLY;
+      m.needsUpdate = true;
+    }
   }
 
   private ensure(n: number) {

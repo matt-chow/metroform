@@ -305,32 +305,53 @@ export function Saves({ client, s, onClose, onLoaded, notify }: { client: GameCl
 }
 
 // ------------------------------------------------------------------ settings
-export interface Prefs { volume: number; labels: boolean; quality: 'high' | 'low'; theme: 'dark' | 'light' }
+export type Quality = 'high' | 'fast' | 'superfast';
+export interface Prefs { volume: number; labels: boolean; quality: Quality; theme: 'dark' | 'light' | 'auto' }
+
+function Seg<T extends string>({ value, opts, onChange, label }: { value: T; opts: [T, string][]; onChange: (v: T) => void; label: string }) {
+  return <div className="tabs" role="radiogroup" aria-label={label}>{opts.map(([v, t]) => <button key={v} role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{t}</button>)}</div>;
+}
+
+function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return <div className="set-row"><div><span>{label}</span>{hint && <small>{hint}</small>}</div>{children}</div>;
+}
+
+const Switch = ({ on, set, label }: { on: boolean; set: (v: boolean) => void; label: string }) => (
+  <input type="checkbox" role="switch" className="switch" checked={on} onChange={(e) => set(e.target.checked)} aria-label={label} />
+);
 
 export function Settings({ client, s, prefs, setPrefs, onClose, onExport }: { client: GameClient; s: ClientState; prefs: Prefs; setPrefs: (p: Prefs) => void; onClose: () => void; onExport: () => void }) {
   const st = s.net?.settings;
   if (!st) return null;
   const set = (patch: Partial<typeof st>) => void client.run({ type: 'settings', patch });
+  const pref = (patch: Partial<Prefs>) => setPrefs({ ...prefs, ...patch });
   return (
     <Modal title="Settings" onClose={onClose}>
-      <h3>City</h3>
-      <label className="field">City name
-        <input defaultValue={s.city?.name} maxLength={40} onBlur={(e) => e.target.value.trim() && e.target.value !== s.city?.name && void client.run({ type: 'renameCity', name: e.target.value })} />
-      </label>
-      <label className="field">Fare level · {pct(st.fareLevel)}
-        <input type="range" min={0.5} max={2} step={0.05} value={st.fareLevel} onChange={(e) => set({ fareLevel: Number(e.target.value) })} />
-        <small>Higher fares earn more per trip but fewer people ride.</small>
-      </label>
-      <label className="toggle"><input type="checkbox" checked={st.events} onChange={(e) => set({ events: e.target.checked })} /> City events (concerts, matches, closures)</label>
-      <label className="toggle"><input type="checkbox" checked={st.breakdowns} onChange={(e) => set({ breakdowns: e.target.checked })} /> Train breakdowns</label>
-      <label className="toggle"><input type="checkbox" checked={st.snapping} onChange={(e) => set({ snapping: e.target.checked })} /> Snap to grid</label>
-      <h3>Display and sound</h3>
-      <label className="field">Ambient sound · {pct(prefs.volume)}
-        <input type="range" min={0} max={1} step={0.05} value={prefs.volume} onChange={(e) => setPrefs({ ...prefs, volume: Number(e.target.value) })} />
-      </label>
-      <label className="toggle"><input type="checkbox" checked={prefs.labels} onChange={(e) => setPrefs({ ...prefs, labels: e.target.checked })} /> Station and district labels</label>
-      <label className="toggle"><input type="checkbox" checked={prefs.theme === 'light'} onChange={(e) => setPrefs({ ...prefs, theme: e.target.checked ? 'light' : 'dark' })} /> Light map</label>
-      <label className="toggle"><input type="checkbox" checked={prefs.quality === 'high'} onChange={(e) => setPrefs({ ...prefs, quality: e.target.checked ? 'high' : 'low' })} /> High quality shadows</label>
+      <section className="set-group">
+        <h3>City</h3>
+        <Row label="Name">
+          <input defaultValue={s.city?.name} maxLength={40} aria-label="City name" onBlur={(e) => e.target.value.trim() && e.target.value !== s.city?.name && void client.run({ type: 'renameCity', name: e.target.value })} />
+        </Row>
+        <Row label={`Fares · ${pct(st.fareLevel)}`} hint="Higher earns more per trip, fewer ride">
+          <input type="range" min={0.5} max={2} step={0.05} value={st.fareLevel} aria-label="Fare level" onChange={(e) => set({ fareLevel: Number(e.target.value) })} />
+        </Row>
+        <Row label="City events" hint="Concerts, matches, closures"><Switch on={st.events} set={(v) => set({ events: v })} label="City events" /></Row>
+        <Row label="Train breakdowns"><Switch on={st.breakdowns} set={(v) => set({ breakdowns: v })} label="Train breakdowns" /></Row>
+        <Row label="Snap to grid"><Switch on={st.snapping} set={(v) => set({ snapping: v })} label="Snap to grid" /></Row>
+      </section>
+      <section className="set-group">
+        <h3>Display</h3>
+        <Row label="Map theme" hint={prefs.theme === 'auto' ? 'Light by day, dark at night' : undefined}>
+          <Seg label="Map theme" value={prefs.theme} onChange={(theme) => pref({ theme })} opts={[['auto', 'Day/night'], ['light', 'Light'], ['dark', 'Dark']]} />
+        </Row>
+        <Row label="Graphics" hint={{ high: 'Shadows and detailed buildings', fast: 'Simple buildings and trees, no shadows', superfast: 'Metro network only' }[prefs.quality]}>
+          <Seg label="Graphics" value={prefs.quality} onChange={(quality) => pref({ quality })} opts={[['high', 'High'], ['fast', 'Fast'], ['superfast', 'Super fast']]} />
+        </Row>
+        <Row label="Labels" hint="Stations and districts"><Switch on={prefs.labels} set={(labels) => pref({ labels })} label="Labels" /></Row>
+        <Row label={`Ambient sound · ${pct(prefs.volume)}`}>
+          <input type="range" min={0} max={1} step={0.05} value={prefs.volume} aria-label="Ambient sound volume" onChange={(e) => pref({ volume: Number(e.target.value) })} />
+        </Row>
+      </section>
       <div className="actions"><button className="btn" onClick={onExport}>Export map image</button></div>
     </Modal>
   );

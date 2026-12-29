@@ -168,8 +168,12 @@ export class MapRenderer {
 
   private sea = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshBasicMaterial({ color: PAL.sea }));
   private theme: MapTheme = 'dark';
+  /** Follow the clock: light by day, dark at night. */
+  autoTheme = false;
+  private themeAt = 0;
   setTheme(t: MapTheme) {
     if (t === this.theme) return;
+    this.themeAt = performance.now();
     this.theme = t;
     setPalette(t);
     this.renderer.setClearColor(PAL.bg);
@@ -180,9 +184,14 @@ export class MapRenderer {
     this.sync();
   }
 
-  setQuality(q: 'high' | 'low') {
+  private quality = 'high';
+  setQuality(q: 'high' | 'fast' | 'superfast') {
+    if (q === this.quality) return;
     const hi = q === 'high';
-    if (this.renderer.shadowMap.enabled === hi) return;
+    if ((this.quality === 'high') !== hi) this.buildings.setLowPoly(!hi);
+    this.quality = q;
+    this.buildings.mesh.visible = this.terrain.trees.visible = q !== 'superfast';
+    this.terrain.setLowPoly(!hi);
     this.renderer.shadowMap.enabled = hi;
     this.renderer.setPixelRatio(hi ? Math.min(2, window.devicePixelRatio) : 1);
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.Material) o.material.needsUpdate = true; });
@@ -429,6 +438,11 @@ export class MapRenderer {
     const day = sm(5.5, 7.5, h) * (1 - sm(18.5, 20.5, h));
     const dusk = Math.max(0, 1 - Math.abs(h - 19.3) / 1.4) + Math.max(0, 1 - Math.abs(h - 6.4) / 1.1);
     const night = 1 - day;
+    // hysteresis + a 2 s floor so fast-forward does not repaint the ground every frame
+    if (this.autoTheme && performance.now() - this.themeAt > 2000) {
+      if (this.theme === 'dark' && day > 0.6) this.setTheme('light');
+      else if (this.theme === 'light' && day < 0.4) this.setTheme('dark');
+    }
     this.sun.intensity = 0.45 + 1.35 * day;
     this.sun.color.set('#9db1e0').lerp(new THREE.Color('#fff2dc'), day).lerp(new THREE.Color('#ffb27a'), Math.min(1, dusk) * 0.55);
     this.hemi.intensity = 0.42 + 0.33 * day;

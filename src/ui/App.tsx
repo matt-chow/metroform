@@ -86,7 +86,11 @@ const HINTS: Record<ToolId, string> = {
 
 function loadPrefs(): Prefs {
   const base: Prefs = { volume: 0.4, labels: true, quality: 'high', theme: 'dark' };
-  try { return { ...base, ...JSON.parse(localStorage.getItem('metroform.prefs') ?? '{}') }; } catch { return base; }
+  try {
+    const p: Prefs = { ...base, ...JSON.parse(localStorage.getItem('metroform.prefs') ?? '{}') };
+    if ((p.quality as string) === 'low') p.quality = 'fast'; // pre-quality-modes prefs
+    return p;
+  } catch { return base; }
 }
 
 function useTicker(ms: number) {
@@ -143,7 +147,7 @@ export function App() {
   const setPrefs = (p: Prefs) => { setPrefsState(p); localStorage.setItem('metroform.prefs', JSON.stringify(p)); };
   useEffect(() => {
     audio.setVolume(screen === 'game' || ambient ? prefs.volume : 0);
-    if (renderer) { renderer.labelsVisible = prefs.labels; renderer.setQuality(prefs.quality); renderer.setTheme(prefs.theme); }
+    if (renderer) { renderer.labelsVisible = prefs.labels; renderer.setQuality(prefs.quality); renderer.autoTheme = prefs.theme === 'auto'; if (prefs.theme !== 'auto') renderer.setTheme(prefs.theme); }
   }, [prefs, renderer, audio, screen, ambient]);
   useEffect(() => { if (renderer) renderer.ambient = screen === 'title' || ambient; }, [renderer, screen, ambient]);
 
