@@ -1,10 +1,11 @@
 /// <reference lib="webworker" />
 import { Sim } from '../sim/sim';
 import { deserialize, serialize } from '../sim/serialize';
-import { TICK } from '../sim/types';
+import { DAY, TICK } from '../sim/types';
 import { loadOf, trainCap } from '../sim/trains';
-import { BASE_RATE, type FromWorker, type ToWorker } from './protocol';
+import { BASE_RATE, FAST_SPEED, type FromWorker, type ToWorker } from './protocol';
 
+const FAST_LOCKED = 'Building is paused while fast-forwarding. Pick a normal speed to make changes.';
 let sim: Sim | null = null;
 let speed = 0;
 let acc = 0;
@@ -64,7 +65,7 @@ function publish(force = false) {
         boardings: Object.fromEntries(sim.stationBoard), crowd: Object.fromEntries(sim.crowd), segFlow: Object.fromEntries(sim.segFlow),
         headway: Object.fromEntries(sim.routes.headway), catchment, population: d.population, jobs: d.jobs, coveredPop: d.coveredPop,
         access: sendAccess ? d.access.slice() : new Float32Array(0), covered: sendAccess ? d.covered.slice() : new Uint8Array(0), changes: s.changes,
-        grants: s.grants, grantProgress: sim.grantMetrics(),
+        grants: s.grants, grantProgress: sim.grantMetrics(), weekRiders: s.weekRiders,
       },
     });
   }
@@ -78,7 +79,12 @@ setInterval(() => {
   const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
   if (!sim) return;
-  if (speed > 0) {
+  if (speed === FAST_SPEED) {
+    // fast-forward: whole days at once, no train simulation
+    acc += dt * speed * BASE_RATE;
+    const left = DAY - (sim.s.time % DAY);
+    if (acc >= left) { sim.skipDay(); acc = Math.min(acc - left, DAY); sentNet = -1; }
+  } else if (speed > 0) {
     acc += dt * speed * BASE_RATE;
     let n = 0;
     while (acc >= TICK && n < 400) { sim.step(); acc -= TICK; n++; }
@@ -99,13 +105,16 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
       case 'speed': speed = m.speed; break;
       case 'cmd': {
         if (!sim) return;
-        const res = sim.apply(m.cmd);
+        // fast-forward replays yesterday's network, so building and upgrades wait until it's off
+        const res = speed === FAST_SPEED && m.cmd.type !== 'settings' && m.cmd.type !== 'renameCity'
+          ? { ok: false, error: FAST_LOCKED } : sim.apply(m.cmd);
         publish(true);
         post({ type: 'result', req: m.req, res });
         break;
       }
       case 'undo': case 'redo': {
         if (!sim) return;
+        if (speed === FAST_SPEED) { post({ type: 'result', req: m.req, res: { ok: false, error: FAST_LOCKED } }); break; }
         const label = m.type === 'undo' ? sim.undo() : sim.redo();
         publish(true);
         post({ type: 'result', req: m.req, res: { ok: !!label, label } });

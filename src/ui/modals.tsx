@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DayStats, GameMode, HistoryFrame } from '../sim/types';
-import { GRANTS, MAX_ACTIVE_GRANTS, UNLOCKS } from '../sim/types';
+import { GRANTS, MAX_ACTIVE_GRANTS, RIDER_SUBSIDY, riderSubsidy, UNLOCKS } from '../sim/types';
 import type { GameClient, ClientState } from '../game/client';
 import { deleteSlot, exportFile, importFile, listSlots, readSlot, writeSlot, type SlotMeta } from '../game/storage';
 import type { SaveFile } from '../sim/serialize';
@@ -276,6 +276,19 @@ export function Grants({ client, s, onClose, notify }: { client: GameClient; s: 
           );
         })}
       </div>
+      <h3>Weekly ridership subsidy</h3>
+      <p className="hint">Every 7 days, each line is paid for the highest tier its boardings reached that week: {RIDER_SUBSIDY.map((t) => `${num(t.riders)} → ${money(t.reward)}`).join(', ')}. Counts reset after each payout. Next payout at the end of day {(Math.floor((info.today.day) / 7) + 1) * 7}.</p>
+      <table className="table">
+        <thead><tr><th>Line</th><th>Boardings this week</th><th>Earning</th></tr></thead>
+        <tbody>
+          {s.net!.lines.map((l) => {
+            const r = info.weekRiders[l.id] ?? 0;
+            const next = RIDER_SUBSIDY.find((t) => r < t.riders);
+            return <tr key={l.id}><td><i className="dot" style={{ background: l.color }} />{l.name}</td><td>{num(r)}{next && <small> / {num(next.riders)}</small>}</td><td>{money(riderSubsidy(r))}</td></tr>;
+          })}
+          {!s.net!.lines.length && <tr><td colSpan={3} className="muted">No lines yet</td></tr>}
+        </tbody>
+      </table>
     </Modal>
   );
 }
@@ -293,7 +306,7 @@ const KEYS: [string, string][] = [
   ['Esc / right-click', 'Cancel'],
   ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
   ['Space', 'Pause or resume'],
-  ['1 – 4', 'Speed 1×, 2×, 5×, 10×'],
+  ['1 – 5', 'Speed 1×, 2×, 5×, 10×, or 1 day per second (fast-forward on yesterday’s numbers, trains stand still)'],
   ['O', 'Cycle overlays'],
   ['WASD / arrows / drag', 'Pan'],
   ['Wheel', 'Zoom to cursor'],

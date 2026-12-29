@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '../sim';
 import { deserialize, serialize } from '../serialize';
-import { T, MAP_SIZE } from '../types';
+import { T, MAP_SIZE, DAY, TICK } from '../types';
 import { idx } from '../worldgen';
 import { octilinear, fillet } from '../geometry';
 import { patternCycle } from '../net';
@@ -118,6 +118,34 @@ describe('simulation', () => {
     sim.apply({ type: 'createLine', stops: [ids[0], ids[1]], kind: 'surface' });
     expect(sim.s.grants.done).toContain('second');
     expect(sim.s.grants.active).toEqual(['fleet']);
+  });
+
+  it('pays the weekly ridership subsidy per line by tier, then resets', () => {
+    const { sim, lineId } = starter();
+    sim.s.weekRiders = { [lineId]: 30000 };
+    sim.s.time = Math.ceil(sim.s.time / (7 * DAY)) * 7 * DAY - TICK; // just before a week boundary
+    const before = sim.s.money;
+    sim.run(TICK);
+    expect(sim.s.stats.at(-1)!.funding).toBeGreaterThanOrEqual(2.5e6);
+    expect(sim.s.money).toBeGreaterThan(before + 2e6);
+    expect(sim.s.weekRiders[lineId] ?? 0).toBeLessThan(100);
+  });
+
+  it('fast-forwards whole days on yesterday\'s numbers', () => {
+    const { sim, lineId } = starter();
+    sim.run(2 * DAY - (sim.s.time % DAY)); // two full simulated days
+    const y = sim.s.stats.at(-1)!;
+    expect(y.trips).toBeGreaterThan(0);
+    const riders = sim.s.weekRiders[lineId] ?? 0;
+    const t0 = performance.now();
+    sim.skipDay();
+    expect(performance.now() - t0).toBeLessThan(500);
+    const d = sim.s.stats.at(-1)!;
+    expect(sim.s.time % DAY).toBe(0);
+    expect(d.day).toBe(y.day + 1);
+    expect(d.trips).toBeCloseTo(y.trips, 0);
+    expect(d.revenue).toBeCloseTo(y.revenue, 0);
+    if (sim.s.time / DAY % 7 !== 0) expect(sim.s.weekRiders[lineId]).toBeGreaterThan(riders);
   });
 
   it('round-trips through save files', () => {

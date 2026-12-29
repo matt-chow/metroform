@@ -12,7 +12,7 @@ import { buildRoutes, effectiveHeadway, RouteTables } from './routing';
 import { loadOf, stepTrains, trainCap } from './trains';
 import {
   DAY, DayStats, GameMode, Line, MAP_SIZE, Notice, PLATFORM_CARS, Settings, SimState, Station, STOCK, StockId,
-  T, TICK, Train, TrackKind, TrainUpgrades, UNLOCKS, Z, StationUpgrades, REGIONS_PER_SIDE, REGION_SIZE, GRANTS, GrantMetrics, MAX_ACTIVE_GRANTS,
+  T, TICK, Train, TrackKind, TrainUpgrades, UNLOCKS, Z, StationUpgrades, REGIONS_PER_SIDE, REGION_SIZE, GRANTS, GrantMetrics, MAX_ACTIVE_GRANTS, riderSubsidy,
 } from './types';
 import { generateCity, idx, regionOf } from './worldgen';
 
@@ -71,6 +71,8 @@ export class Sim {
   crowd = new Map<string, number>();
   segFlow = new Map<number, number>(); // train passages per segment (decaying)
   stationBoard = new Map<number, number>(); // boardings per station today
+  private lineBoard = new Map<number, number>(); // boardings per line today
+  private lineDay = new Map<number, number>(); // boardings per line yesterday, replayed by skipDay
   netDirty = true;
   routesDirty = true;
   netVersion = 0;
@@ -85,6 +87,7 @@ export class Sim {
     this.s = state;
     this.rng = new Rng(state.rng);
     state.grants ??= { active: [], done: [] }; // saves from before grants
+    state.weekRiders ??= {};
     // older versions let buildings grow over at-grade track; clear them on load
     this.demolishCells([...buildCache(state).blocked]);
     this.rebuild();
@@ -98,7 +101,7 @@ export class Sim {
       version: SAVE_VERSION, seed: o.seed, mode: o.mode, time: 6 * 3600, rng: seedRng(o.seed + ':sim'),
       money: o.mode === 'organic' ? 70e6 : 0, debt: 0, city, stations: [], segments: [], lines: [], trains: [], nextId: 1,
       waiting: {}, unlocks: o.mode === 'organic' ? [] : UNLOCKS.map((u) => u.id), stats: [], today: emptyDay(0), notices: [], events: [],
-      settings: { events: o.mode !== 'zen', breakdowns: o.mode === 'organic', fareLevel: 1, snapping: true }, changes: [], history: [], nameCounter: 0, grants: { active: [], done: [] },
+      settings: { events: o.mode !== 'zen', breakdowns: o.mode === 'organic', fareLevel: 1, snapping: true }, changes: [], history: [], nameCounter: 0, grants: { active: [], done: [] }, weekRiders: {},
     };
     const sim = new Sim(state);
     sim.notice('info', `Welcome to ${city.name}. Place stations, then draw a line between them to open your first service.`);
@@ -228,6 +231,42 @@ export class Sim {
     if (crossed(DAY)) this.endOfDay();
   }
 
+  /**
+   * Fast-forward to the next midnight without moving trains or passengers: replays yesterday's trips,
+   * running costs and line boardings for the rest of the day, then grows the city and closes the day as usual.
+   */
+  skipDay() {
+    if (this.netDirty) this.rebuild();
+    const s = this.s;
+    const start = s.time, end = (Math.floor(start / DAY) + 1) * DAY;
+    const f = (end - start) / DAY; // share of the day still to come
+    const y = s.stats.at(-1);
+    if (y) {
+      this.charge((y.costs - (y.capital ?? 0) - (y.upkeep ?? 0)) * f);
+      s.today.gaveUp += y.gaveUp * f;
+      this.completeTrips(y.trips * f);
+      let boardings = 0;
+      for (const [id, n] of this.lineDay) {
+        this.lineBoard.set(id, (this.lineBoard.get(id) ?? 0) + n * f);
+        s.weekRiders[id] = (s.weekRiders[id] ?? 0) + n * f;
+        boardings += n * f;
+      }
+      // keep the day's averages steady so charts don't dip to zero
+      const a = this.acc;
+      a.journeySum += y.avgJourney * (y.trips + y.gaveUp) * f;
+      a.boardings += boardings;
+      a.waitSum += y.avgWait * 60 * boardings;
+      a.loadSum += y.utilization * f;
+      a.loadN += f;
+    }
+    for (let h = Math.floor(start / 3600) + 1; h * 3600 <= end; h++) {
+      s.time = h * 3600;
+      this.hourTick();
+    }
+    s.time = end;
+    this.endOfDay();
+  }
+
   run(seconds: number) {
     const end = this.s.time + seconds;
     while (this.s.time < end) this.step();
@@ -328,6 +367,7 @@ export class Sim {
       s.debt -= repay;
       funding -= repay;
     }
+    if (s.mode === 'organic' && this.day % 7 === 0) funding += this.paySubsidies();
     s.money += funding;
     d.funding = funding;
     d.population = pop;
@@ -344,6 +384,8 @@ export class Sim {
     if (s.stats.length > 400) s.stats.shift();
     this.acc = { journeySum: 0, waitSum: 0, boardings: 0, loadSum: 0, loadN: 0 };
     this.stationBoard.clear();
+    this.lineDay = this.lineBoard;
+    this.lineBoard = new Map();
     s.today = emptyDay(this.day);
     this.checkGrants();
     // recovery assistance instead of game over
@@ -355,6 +397,22 @@ export class Sim {
     }
     this.checkUnlocks(pop, d.trips);
     this.recordHistory();
+  }
+
+  /** Weekly ridership subsidy per line; resets the weekly counts. Returns the total paid. */
+  private paySubsidies() {
+    const s = this.s;
+    let total = 0, paid = 0;
+    for (const l of s.lines) {
+      const r = riderSubsidy(s.weekRiders[l.id] ?? 0);
+      total += r;
+      if (r) paid++;
+    }
+    s.weekRiders = {};
+    // like grants: undoing an earlier build must not take the subsidy back
+    for (const snap of [...this.undoStack, ...this.redoStack]) snap.money += total;
+    if (total) this.notice('good', `Weekly ridership subsidy: $${(total / 1e6).toFixed(1)}M for ${paid} line${paid > 1 ? 's' : ''}.`);
+    return total;
   }
 
   grantMetrics(): GrantMetrics {
@@ -447,6 +505,8 @@ export class Sim {
       }
     }
     this.acc.boardings += boarded;
+    this.s.weekRiders[line.id] = (this.s.weekRiders[line.id] ?? 0) + boarded;
+    this.lineBoard.set(line.id, (this.lineBoard.get(line.id) ?? 0) + boarded);
     this.stationBoard.set(stationId, (this.stationBoard.get(stationId) ?? 0) + boarded);
     const lf = loadOf(t) / cap;
     this.crowd.set(key, (this.crowd.get(key) ?? lf) * 0.7 + lf * 0.3);

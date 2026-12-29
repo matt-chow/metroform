@@ -22,7 +22,7 @@ export interface InfoView {
   waiting: Record<number, number>; boardings: Record<number, number>; crowd: Record<string, number>; segFlow: Record<number, number>;
   headway: Record<string, number>; catchment: Record<number, Catchment>; population: number; jobs: number; coveredPop: number;
   access: Float32Array; covered: Uint8Array; changes: { t: number; label: string }[];
-  grants: { active: string[]; done: string[] }; grantProgress: GrantMetrics;
+  grants: { active: string[]; done: string[] }; grantProgress: GrantMetrics; weekRiders: Record<number, number>;
 }
 
 export interface FrameView { time: number; money: number; trains: Float32Array; speed: number }
@@ -48,6 +48,8 @@ export type FromWorker =
   | { type: 'history'; req: number; frames: HistoryFrame[] }
   | { type: 'error'; message: string };
 
-export const SPEEDS = [0, 1, 2, 5, 10];
 /** Game seconds per real second at 1x. */
 export const BASE_RATE = 60;
+/** One game day per real second; fast-forwards on yesterday's numbers instead of simulating trains. */
+export const FAST_SPEED = 86400 / BASE_RATE;
+export const SPEEDS = [0, 1, 2, 5, 10, FAST_SPEED];

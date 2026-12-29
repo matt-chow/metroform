@@ -186,6 +186,7 @@ export interface SimState {
   history: HistoryFrame[];
   nameCounter: number;
   grants: { active: string[]; done: string[] };
+  weekRiders: Record<number, number>; // boardings per line since the last weekly subsidy
 }
 
 export interface StockSpec {
@@ -268,3 +269,11 @@ export const GRANTS: { id: string; name: string; desc: string; reward: number; m
   { id: 'express', name: 'Express service', desc: 'Run express stock on a line.', reward: 60e6, metric: 'expressLines', target: 1 },
   { id: 'riders50k', name: 'Megacity metro', desc: 'Carry 50,000 trips in a day.', reward: 100e6, metric: 'trips', target: 50000 },
 ];
+
+/** Weekly ridership subsidy: each line is paid for the highest tier its boardings reached that week. */
+export const RIDER_SUBSIDY: { riders: number; reward: number }[] = [
+  { riders: 5000, reward: 1e6 },
+  { riders: 25000, reward: 2.5e6 },
+  { riders: 100000, reward: 5e6 },
+];
+export const riderSubsidy = (riders: number) => RIDER_SUBSIDY.reduce((r, x) => (riders >= x.riders ? x.reward : r), 0);

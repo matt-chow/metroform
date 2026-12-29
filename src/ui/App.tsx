@@ -3,7 +3,7 @@ import { GameClient } from '../game/client';
 import { importFile, listSlots, readSlot, writeSlot, type SlotMeta } from '../game/storage';
 import { MapRenderer, type OverlayMode } from '../render/renderer';
 import { Ambience } from '../audio/ambient';
-import { SPEEDS } from '../game/protocol';
+import { FAST_SPEED, SPEEDS } from '../game/protocol';
 import type { GameMode, TrackKind } from '../sim/types';
 import { ToolController, type ToolId } from './tools';
 import { Inspector } from './panels';
@@ -257,7 +257,7 @@ export function App() {
           break;
         }
         case ' ': e.preventDefault(); setSpeed(client.frame.speed ? 0 : 1); break;
-        case '1': case '2': case '3': case '4': setSpeed(SPEEDS[Number(k)]); break;
+        case '1': case '2': case '3': case '4': case '5': setSpeed(SPEEDS[Number(k)]); break;
         case 'o': { const i = OVERLAYS.findIndex((o) => o.id === overlay); pickOverlay(OVERLAYS[(i + 1) % OVERLAYS.length].id); break; }
         case 'h': setAmbient(true); setModal(null); break;
       }
@@ -289,8 +289,10 @@ export function App() {
             </div>
             <div className="speeds" role="group" aria-label="Game speed">
               {SPEEDS.map((v, i) => (
-                <button key={v} className={speedIdx === i ? 'on' : ''} onClick={() => setSpeed(v)} aria-label={v ? `Speed ${v}×` : 'Pause'} title={v ? `${v}× (${i})` : 'Pause (Space)'}>
-                  {v ? `${v}×` : <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2" width="2.5" height="8" rx="0.6" /><rect x="7" y="2" width="2.5" height="8" rx="0.6" /></svg>}
+                <button key={v} className={speedIdx === i ? 'on' : ''} onClick={() => setSpeed(v)}
+                  aria-label={v === FAST_SPEED ? 'Fast-forward, 1 day per second' : v ? `Speed ${v}×` : 'Pause'}
+                  title={v === FAST_SPEED ? `1 day per second: fast-forwards on yesterday's numbers, trains stand still (${i})` : v ? `${v}× (${i})` : 'Pause (Space)'}>
+                  {v === FAST_SPEED ? '1d/s' : v ? `${v}×` : <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2" width="2.5" height="8" rx="0.6" /><rect x="7" y="2" width="2.5" height="8" rx="0.6" /></svg>}
                 </button>
               ))}
             </div>
@@ -389,6 +391,7 @@ export function App() {
           </div>
 
           {client.frame.speed === 0 && modal !== 'history' && <div className="paused-chip">Paused · Space to resume</div>}
+          {client.frame.speed === FAST_SPEED && modal !== 'history' && <div className="paused-chip">Fast-forward · building paused</div>}
 
           {modal === 'analytics' && <Analytics s={s} onClose={() => setModal(null)} />}
           {modal === 'saves' && <Saves client={client} s={s} onClose={() => setModal(null)} onLoaded={() => enterGame(0)} notify={(t, err) => toast(t, err ? 'warn' : 'good')} />}
