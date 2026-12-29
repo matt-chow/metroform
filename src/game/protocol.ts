@@ -19,7 +19,9 @@ export interface CityView { name: string; btype: Uint8Array; floors: Uint8Array;
 
 export interface InfoView {
   today: DayStats; stats: DayStats[]; notices: Notice[]; events: ActiveEvent[]; debt: number;
-  waiting: Record<number, number>; /** [at station, destination, riders], largest first, top 300 */ waitingTo: [number, number, number][]; boardings: Record<number, number>; crowd: Record<string, number>; segFlow: Record<number, number>;
+  waiting: Record<number, number>; /** [at station, destination, riders], largest first, top 300 */ waitingTo: [number, number, number][];
+  /** [origin, destination, trips wanted] since midnight and for all of yesterday, largest first, top 300 */ tripsToday: [number, number, number][]; tripsYesterday: [number, number, number][];
+  boardings: Record<number, number>; crowd: Record<string, number>; segFlow: Record<number, number>;
   headway: Record<string, number>; catchment: Record<number, Catchment>; population: number; jobs: number; coveredPop: number;
   access: Float32Array; covered: Uint8Array; changes: { t: number; label: string }[];
   grants: { active: string[]; done: string[] }; grantProgress: GrantMetrics; weekRiders: Record<number, number>;

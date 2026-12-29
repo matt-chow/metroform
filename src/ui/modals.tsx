@@ -56,7 +56,7 @@ function Chart({ title, series, fmt, height = 120 }: { title: string; series: { 
 export function Analytics({ s, onClose }: { s: ClientState; onClose: () => void }) {
   const info = s.info;
   const days: DayStats[] = useMemo(() => (info ? [...info.stats, info.today] : []), [info]);
-  const [tab, setTab] = useState<'overview' | 'waiting'>('overview');
+  const [tab, setTab] = useState<'overview' | 'demand'>('overview');
   const [at, setAt] = useState(-1);
   if (!info || !s.net || !s.cache) return null;
   const col = (k: keyof DayStats) => days.map((d) => d[k] as number);
@@ -65,9 +65,9 @@ export function Analytics({ s, onClose }: { s: ClientState; onClose: () => void 
   return (
     <Modal title="Analytics" onClose={onClose} wide>
       <div className="tabs" role="tablist">
-        {(['overview', 'waiting'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'overview' ? 'Overview' : 'Where riders want to go'}</button>)}
+        {(['overview', 'demand'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'overview' ? 'Overview' : 'Trips and demand'}</button>)}
       </div>
-      {tab === 'waiting' && <WaitingTab s={s} at={at} setAt={setAt} />}
+      {tab === 'demand' && <DemandTab s={s} at={at} setAt={setAt} />}
       {tab === 'overview' && <>
       <div className="kpis">
         <div><span>Population</span><b>{num(info.population)}</b></div>
@@ -128,48 +128,90 @@ export function Analytics({ s, onClose }: { s: ClientState; onClose: () => void 
   );
 }
 
-// queues hold fractional riders; small ones would round to 0
-const riders = (n: number) => (n < 10 ? n.toFixed(1) : num(n));
+// queues and demand hold fractional riders: show whole numbers, and "<1" rather than a misleading 0
+const riders = (n: number) => (n >= 1 ? num(n) : '<1');
 
-/** Live queues by destination: where riders are standing and where they are trying to get to. */
-function WaitingTab({ s, at, setAt }: { s: ClientState; at: number; setAt: (id: number) => void }) {
+type Pair = [number, number, number];
+const sumBy = (pairs: Pair[], end: 0 | 1) => {
+  const m = new Map<number, number>();
+  for (const p of pairs) m.set(p[end], (m.get(p[end]) ?? 0) + p[2]);
+  return [...m].sort((x, y) => y[1] - x[1]);
+};
+
+/** Trip demand and live queues in one view, optionally narrowed to journeys starting or ending at one station. */
+function DemandTab({ s, at, setAt }: { s: ClientState; at: number; setAt: (id: number) => void }) {
   const info = s.info!, cache = s.cache!;
   const name = (id: number) => cache.stationById.get(id)?.name ?? '?';
-  const pairs = info.waitingTo.filter(([a]) => at < 0 || a === at);
-  const byDest = new Map<number, number>();
-  for (const [, b, n] of pairs) byDest.set(b, (byDest.get(b) ?? 0) + n);
-  const dests = [...byDest].sort((x, y) => y[1] - x[1]).slice(0, 12);
-  const stations = s.net!.stations.filter((st) => st.kind === 'station' && (info.waiting[st.id] ?? 0) >= 0.1).sort((x, y) => (info.waiting[y.id] ?? 0) - (info.waiting[x.id] ?? 0));
+  const mine = (p: Pair) => at < 0 || p[0] === at || p[1] === at;
+  const today = info.tripsToday.filter(mine), waiting = info.waitingTo.filter(mine);
+  const yday = new Map(info.tripsYesterday.filter(mine).map(([a, b, n]) => [`${a}.${b}`, n]));
+  const tday = new Map(today.map(([a, b, n]) => [`${a}.${b}`, n]));
+  // ranked by today, so straight after midnight yesterday's pairs still show
+  const trips = [...new Set([...tday.keys(), ...yday.keys()])].map((k) => ({ k, a: Number(k.split('.')[0]), b: Number(k.split('.')[1]), t: tday.get(k) ?? 0, y: yday.get(k) ?? 0 }))
+    .sort((p, q) => q.t - p.t || q.y - p.y).slice(0, 10);
+  const basis = today.length ? today : info.tripsYesterday.filter(mine);
+  const starts = sumBy(basis, 0).slice(0, 6), ends = sumBy(basis, 1).slice(0, 6);
+  const waitTotal = at < 0 ? Object.values(info.waiting).reduce((x, n) => x + n, 0) : info.waiting[at] ?? 0;
+  const stations = s.net!.stations.filter((st) => st.kind === 'station').sort((x, y) => x.name.localeCompare(y.name));
+  const link = (id: number) => <button className="link" onClick={() => setAt(id)}>{name(id)}</button>;
+  const empty = (cols: number, text: string) => <tr><td colSpan={cols} className="muted">{text}</td></tr>;
   return <>
-    <label className="field">Waiting at
-      <select value={at} onChange={(e) => setAt(Number(e.target.value))}>
-        <option value={-1}>All stations</option>
-        {stations.map((st) => <option key={st.id} value={st.id}>{st.name} · {riders(info.waiting[st.id])} waiting</option>)}
-      </select>
-    </label>
-    <p className="hint">Riders on platforms right now, by their final destination. Transferring riders count at the station they are changing at.</p>
+    <div className="row-inputs">
+      <label className="field">Station
+        <select value={at} onChange={(e) => setAt(Number(e.target.value))}>
+          <option value={-1}>Whole network</option>
+          {stations.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+        </select>
+      </label>
+      {at >= 0 && <button className="btn small" onClick={() => setAt(-1)}>Show all</button>}
+    </div>
+    <div className="kpis four">
+      <div><span>Trips wanted today</span><b>{riders(today.reduce((x, p) => x + p[2], 0))}</b></div>
+      <div><span>Waiting right now</span><b>{riders(waitTotal)}</b></div>
+      <div><span>Most trips start at</span><b className="name">{starts[0] ? name(starts[0][0]) : '—'}</b></div>
+      <div><span>Most trips end at</span><b className="name">{ends[0] ? name(ends[0][0]) : '—'}</b></div>
+    </div>
     <div className="two-col">
       <section>
-        <h3>Busiest journeys</h3>
+        <h3>Top trips</h3>
         <table className="table">
-          <thead><tr><th>Waiting at</th><th>Going to</th><th>Riders</th></tr></thead>
+          <thead><tr><th>From</th><th>To</th><th>Today</th><th>Yesterday</th></tr></thead>
           <tbody>
-            {pairs.slice(0, 20).map(([a, b, n]) => <tr key={`${a}.${b}`}><td><button className="link" onClick={() => setAt(a)}>{name(a)}</button></td><td>{name(b)}</td><td>{riders(n)}</td></tr>)}
-            {!pairs.length && <tr><td colSpan={3} className="muted">Nobody is waiting</td></tr>}
+            {trips.map((p) => <tr key={p.k}><td>{link(p.a)}</td><td>{link(p.b)}</td><td>{riders(p.t)}</td><td className="muted">{p.y ? riders(p.y) : '—'}</td></tr>)}
+            {!trips.length && empty(4, 'No trips yet. Connect stations with a line.')}
           </tbody>
         </table>
       </section>
       <section>
-        <h3>Most wanted destinations</h3>
+        <h3>Waiting on platforms now</h3>
         <table className="table">
-          <thead><tr><th>Station</th><th>Riders heading there</th></tr></thead>
+          <thead><tr><th>At</th><th>Going to</th><th>Riders</th></tr></thead>
           <tbody>
-            {dests.map(([b, n]) => <tr key={b}><td>{name(b)}</td><td>{riders(n)}</td></tr>)}
-            {!dests.length && <tr><td colSpan={2} className="muted">Nobody is waiting</td></tr>}
+            {waiting.slice(0, 10).map(([a, b, n]) => <tr key={`${a}.${b}`}><td>{link(a)}</td><td>{link(b)}</td><td>{riders(n)}</td></tr>)}
+            {!waiting.length && empty(3, 'Nobody is waiting')}
+          </tbody>
+        </table>
+      </section>
+      <section>
+        <h3>Where trips start{today.length ? '' : ' (yesterday)'}</h3>
+        <table className="table">
+          <tbody>
+            {starts.map(([id, n]) => <tr key={id}><td>{link(id)}</td><td>{riders(n)}</td></tr>)}
+            {!starts.length && empty(2, 'No trips yet')}
+          </tbody>
+        </table>
+      </section>
+      <section>
+        <h3>Where trips end{today.length ? '' : ' (yesterday)'}</h3>
+        <table className="table">
+          <tbody>
+            {ends.map(([id, n]) => <tr key={id}><td>{link(id)}</td><td>{riders(n)}</td></tr>)}
+            {!ends.length && empty(2, 'No trips yet')}
           </tbody>
         </table>
       </section>
     </div>
+    <p className="hint">Trips count everyone who wanted to ride from their first station to their last, including those turned away by full platforms, counted since this game was opened. Waiting riders who are changing trains count at the station they are changing at.</p>
   </>;
 }
 

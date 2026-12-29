@@ -73,6 +73,9 @@ export class Sim {
   stationBoard = new Map<number, number>(); // boardings per station today
   private lineBoard = new Map<number, number>(); // boardings per line today
   private lineDay = new Map<number, number>(); // boardings per line yesterday, replayed by skipDay
+  // shortcut: not saved, so after loading it covers only the time since; persist it in SimState if that matters
+  odToday = new Map<string, number>(); // trips wanted today, "origin.destination" station ids
+  odDay = new Map<string, number>(); // the same for yesterday, replayed by skipDay
   netDirty = true;
   routesDirty = true;
   netVersion = 0;
@@ -251,6 +254,7 @@ export class Sim {
         s.weekRiders[id] = (s.weekRiders[id] ?? 0) + n * f;
         boardings += n * f;
       }
+      for (const [k, n] of this.odDay) this.odToday.set(k, (this.odToday.get(k) ?? 0) + n * f);
       // keep the day's averages steady so charts don't dip to zero
       const a = this.acc;
       a.journeySum += y.avgJourney * (y.trips + y.gaveUp) * f;
@@ -303,6 +307,7 @@ export class Sim {
     if (!this.routes.stations.length) return;
     const res = generateDemand(s, this.derived, this.routes, this.blocks, dt, (st) => this.stationCap(st));
     s.today.gaveUp += res.rejected;
+    for (const [k, n] of res.perPair) this.odToday.set(k, (this.odToday.get(k) ?? 0) + n);
     this.acc.journeySum += res.journeySum;
     // waiting time accumulation (Little's law) and impatience
     let waiting = 0;
@@ -386,6 +391,8 @@ export class Sim {
     this.stationBoard.clear();
     this.lineDay = this.lineBoard;
     this.lineBoard = new Map();
+    this.odDay = this.odToday;
+    this.odToday = new Map();
     s.today = emptyDay(this.day);
     this.checkGrants();
     // recovery assistance instead of game over

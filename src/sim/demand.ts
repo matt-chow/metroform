@@ -126,6 +126,8 @@ export function generateDemand(
       if (denRet > 0) trips += (retProd * res[b] * g) / denRet;
       trips *= modeShare(cost, d, s.settings.fareLevel, sa.up.accessible && sb.up.accessible);
       if (trips <= 1e-4) continue;
+      const pk = `${sa.id}.${sb.id}`;
+      result.perPair.set(pk, (result.perPair.get(pk) ?? 0) + trips); // wanted trips, including those turned away below
       if (capLeft <= 0) { result.rejected += trips; continue; }
       if (trips > capLeft) { result.rejected += trips - capLeft; trips = capLeft; }
       capLeft -= trips;

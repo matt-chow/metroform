@@ -223,6 +223,8 @@ input[type='checkbox'] { accent-color: #dfe9f7; }
 .kpis div { background: rgba(0, 0, 0, 0.25); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
 .kpis span { font-size: 11px; color: var(--muted); }
 .kpis b { font: 600 17px var(--mono); }
+.kpis.four { grid-template-columns: repeat(4, 1fr); }
+.kpis b.name { font-family: inherit; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .charts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .chart { margin: 0; background: rgba(0, 0, 0, 0.2); border-radius: 8px; padding: 10px 12px 8px; }
 .chart figcaption { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }

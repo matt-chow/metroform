@@ -56,22 +56,17 @@ function publish(force = false) {
     const waiting: Record<number, number> = {}, catchment: Record<number, typeof d.catchment extends Map<number, infer C> ? C : never> = {};
     for (const st of s.stations) waiting[st.id] = sim.waitingAt(st.id);
     // riders queued at a station by their final destination, summed over the services they wait for
-    const od = new Map<number, Map<number, number>>();
-    for (const [sid, queues] of Object.entries(s.waiting)) {
-      const m = new Map<number, number>();
-      od.set(Number(sid), m);
-      for (const q of Object.values(queues)) for (const [dest, n] of Object.entries(q)) m.set(Number(dest), (m.get(Number(dest)) ?? 0) + n);
-    }
-    const waitingTo: [number, number, number][] = [];
-    for (const [a, m] of od) for (const [b, n] of m) if (n >= 0.1) waitingTo.push([a, b, n]);
-    waitingTo.sort((x, y) => y[2] - x[2]).splice(300);
+    const wait = new Map<string, number>();
+    for (const [sid, queues] of Object.entries(s.waiting)) for (const q of Object.values(queues)) for (const [dest, n] of Object.entries(q)) wait.set(`${sid}.${dest}`, (wait.get(`${sid}.${dest}`) ?? 0) + n);
+    // shortcut: only the 300 biggest pairs reach the UI, so a quiet station's own pairs can be missing in a large network
+    const top = (m: Map<string, number>) => [...m].filter(([, n]) => n >= 0.1).sort((x, y) => y[1] - x[1]).slice(0, 300).map(([k, n]) => [...k.split('.').map(Number), n] as [number, number, number]);
     for (const [k, v] of d.catchment) catchment[k] = v;
     const key = sim.netVersion * 1e6 + sim.cityVersion;
     const sendAccess = key !== sentAccess;
     sentAccess = key;
     post({
       type: 'info', info: {
-        today: s.today, stats: s.stats, notices: s.notices, events: s.events, debt: s.debt, waiting, waitingTo,
+        today: s.today, stats: s.stats, notices: s.notices, events: s.events, debt: s.debt, waiting, waitingTo: top(wait), tripsToday: top(sim.odToday), tripsYesterday: top(sim.odDay),
         boardings: Object.fromEntries(sim.stationBoard), crowd: Object.fromEntries(sim.crowd), segFlow: Object.fromEntries(sim.segFlow),
         headway: Object.fromEntries(sim.routes.headway), catchment, population: d.population, jobs: d.jobs, coveredPop: d.coveredPop,
         access: sendAccess ? d.access.slice() : new Float32Array(0), covered: sendAccess ? d.covered.slice() : new Uint8Array(0), changes: s.changes,

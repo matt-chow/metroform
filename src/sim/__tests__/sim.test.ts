@@ -67,6 +67,20 @@ describe('simulation', () => {
     expect(day.population).toBeGreaterThan(5000);
   });
 
+  it('records trip demand by origin and destination, and rolls it over daily', () => {
+    const { sim, ids } = starter();
+    sim.run(DAY - (sim.s.time % DAY) + 12 * 3600); // into midday of the second day
+    const wanted = (m: Map<string, number>) => [...m.values()].reduce((a, n) => a + n, 0);
+    expect(wanted(sim.odDay)).toBeGreaterThan(sim.s.stats.at(-1)!.trips * 0.5);
+    expect(wanted(sim.odToday)).toBeGreaterThan(0);
+    for (const k of sim.odToday.keys()) {
+      const [a, b] = k.split('.').map(Number);
+      expect(a).not.toBe(b);
+      expect(ids).toContain(a);
+      expect(ids).toContain(b);
+    }
+  });
+
   it('is deterministic', () => {
     const a = starter('det').sim, b = starter('det').sim;
     a.run(40000); b.run(40000);
