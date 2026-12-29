@@ -1,4 +1,4 @@
-import { NetCache, occKey, legTime, patternCycle } from './net';
+import { type NetCache, occKey, legTime, patternCycle } from './net';
 import { Line, SimState } from './types';
 
 /**
@@ -160,4 +160,35 @@ function dijkstraBackward(rev: Edge[][], M: number, t: number) {
     }
   }
   return { nx, c };
+}
+
+/** One train ridden on a journey: boarded at `from`, left at `to`, over these segments. */
+export interface JourneyLeg { lineId: number; from: number; to: number; segs: number[] }
+
+/** The route riders from station a take to station b, as the route tables have it; null if there is none. */
+export function journeyPath(r: RouteTables, cache: NetCache, a: number, b: number): JourneyLeg[] | null {
+  const S = r.stations.length;
+  const start = r.sIndex.get(a), d = r.sIndex.get(b);
+  if (start === undefined || d === undefined || a === b) return null;
+  const parse = (node: number) => r.occKeys[node - S].split('.').map(Number);
+  const legs: JourneyLeg[] = [];
+  let node = start;
+  for (let guard = 0; node !== d; guard++) {
+    const nx = r.next[d][node];
+    if (nx < 0 || guard > r.next[d].length) return null;
+    if (nx >= S) {
+      const [lineId, p, li] = parse(nx);
+      const pat = cache.patterns.get(lineId)?.[p];
+      if (!pat) return null;
+      if (node < S) legs.push({ lineId, from: r.stations[node], to: r.stations[node], segs: [] }); // boarding
+      else {
+        // riding from the stop after leg lj to the stop after leg li covers legs lj+1..li, wrapping at the pattern end
+        const cur = legs[legs.length - 1], n = pat.legs.length;
+        for (let k = (parse(node)[2] + 1) % n; ; k = (k + 1) % n) { cur.segs.push(pat.legs[k].seg); if (k === li) break; }
+        cur.to = pat.legs[li].to;
+      }
+    }
+    node = nx;
+  }
+  return legs.filter((l) => l.segs.length);
 }

@@ -1,6 +1,7 @@
 import type { Catchment } from '../sim/city';
 import type { Command, CommandResult, NewGameOptions } from '../sim/sim';
 import type { SaveFile } from '../sim/serialize';
+import type { JourneyLeg } from '../sim/routing';
 import type {
   ActiveEvent, DayStats, District, GameMode, GrantMetrics, HistoryFrame, Line, Notice, Segment, Settings, Station, TrainState, TrainUpgrades,
 } from '../sim/types';
@@ -37,7 +38,8 @@ export type ToWorker =
   | { type: 'redo'; req: number }
   | { type: 'speed'; speed: number }
   | { type: 'save'; req: number }
-  | { type: 'history'; req: number };
+  | { type: 'history'; req: number }
+  | { type: 'journey'; req: number; a: number; b: number };
 
 export type FromWorker =
   | { type: 'init'; init: InitView }
@@ -48,6 +50,7 @@ export type FromWorker =
   | { type: 'result'; req: number; res: CommandResult & { label?: string | null } }
   | { type: 'saved'; req: number; save: SaveFile }
   | { type: 'history'; req: number; frames: HistoryFrame[] }
+  | { type: 'journey'; req: number; legs: JourneyLeg[] | null }
   | { type: 'error'; message: string };
 
 /** Game seconds per real second at 1x. */

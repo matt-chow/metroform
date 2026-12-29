@@ -6,6 +6,7 @@ import { idx } from '../worldgen';
 import { octilinear, fillet } from '../geometry';
 import { patternCycle } from '../net';
 import { loadOf, trainCap, trainLen } from '../trains';
+import { journeyPath } from '../routing';
 
 /** Find buildable land near (x, y). */
 function land(sim: Sim, x: number, y: number) {
@@ -79,6 +80,24 @@ describe('simulation', () => {
       expect(ids).toContain(a);
       expect(ids).toContain(b);
     }
+  });
+
+  it('traces the route a rider takes, including a change of line', () => {
+    const { sim, ids, lineId } = starter();
+    const c = MAP_SIZE / 2;
+    const far = station(sim, c + 4, c + 12);
+    const r2 = sim.apply({ type: 'createLine', stops: [ids[2], far], kind: 'surface' });
+    expect(r2.error).toBeUndefined();
+    if (sim.netDirty) sim.rebuild();
+    const direct = journeyPath(sim.routes, sim.cache, ids[3], ids[0])!;
+    expect(direct).toHaveLength(1);
+    expect(direct[0]).toMatchObject({ lineId, from: ids[3], to: ids[0] });
+    expect(direct[0].segs).toHaveLength(3);
+    const change = journeyPath(sim.routes, sim.cache, ids[0], far)!;
+    expect(change.map((l) => [l.from, l.to])).toEqual([[ids[0], ids[2]], [ids[2], far]]);
+    expect(change[0].lineId).toBe(lineId);
+    expect(change[1].lineId).toBe(r2.id);
+    expect(journeyPath(sim.routes, sim.cache, ids[0], ids[0])).toBeNull();
   });
 
   it('is deterministic', () => {

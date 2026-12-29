@@ -1,6 +1,7 @@
 import { buildCache, type NetCache } from '../sim/net';
 import type { Command, CommandResult, NewGameOptions } from '../sim/sim';
 import type { SaveFile } from '../sim/serialize';
+import type { JourneyLeg } from '../sim/routing';
 import type { City, HistoryFrame } from '../sim/types';
 import type { CityView, FrameView, FromWorker, InfoView, InitView, NetView, ToWorker } from './protocol';
 
@@ -63,6 +64,7 @@ export class GameClient {
       case 'result': this.pending.get(m.req)?.(m.res); this.pending.delete(m.req); break;
       case 'saved': this.pending.get(m.req)?.(m.save); this.pending.delete(m.req); break;
       case 'history': this.pending.get(m.req)?.(m.frames); this.pending.delete(m.req); break;
+      case 'journey': this.pending.get(m.req)?.(m.legs); this.pending.delete(m.req); break;
       case 'error': this.onError?.(m.message); break;
     }
   }
@@ -86,6 +88,7 @@ export class GameClient {
   redo() { return this.request<CommandResult & { label?: string | null }>((req) => ({ type: 'redo', req })); }
   save() { return this.request<SaveFile>((req) => ({ type: 'save', req })); }
   history() { return this.request<HistoryFrame[]>((req) => ({ type: 'history', req })); }
+  journey(a: number, b: number) { return this.request<JourneyLeg[] | null>((req) => ({ type: 'journey', req, a, b })); }
 
   /** A City-shaped view for estimates and rendering. */
   cityModel(): City | null {

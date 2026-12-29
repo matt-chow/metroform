@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { Sim } from '../sim/sim';
+import { journeyPath } from '../sim/routing';
 import { deserialize, serialize } from '../sim/serialize';
 import { DAY, TICK } from '../sim/types';
 import { loadOf, trainCap } from '../sim/trains';
@@ -127,6 +128,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
       }
       case 'save': if (sim) post({ type: 'saved', req: m.req, save: serialize(sim.s) }); break;
       case 'history': if (sim) post({ type: 'history', req: m.req, frames: sim.s.history }); break;
+      case 'journey': post({ type: 'journey', req: m.req, legs: sim ? journeyPath(sim.routes, sim.cache, m.a, m.b) : null }); break;
     }
   } catch (err) {
     post({ type: 'error', message: err instanceof Error ? err.message : String(err) });

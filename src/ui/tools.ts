@@ -1,4 +1,5 @@
 import { projectOnPolyline, type Pt } from '../sim/geometry';
+import type { JourneyLeg } from '../sim/routing';
 import { estimateStation, estimateTrack, findSegment, segmentPath } from '../sim/net';
 import type { Command } from '../sim/sim';
 import { LINE_COLORS } from '../sim/sim';
@@ -15,6 +16,7 @@ export type Selection =
   | { kind: 'train'; id: number }
   | { kind: 'building'; cell: number }
   | { kind: 'region'; region: number }
+  | { kind: 'journey'; from: number; to: number; legs: JourneyLeg[] }
   | null;
 
 /** A node in a draft: an existing station id, or a new one to build. */
@@ -65,6 +67,7 @@ export class ToolController {
       selectedStation: s?.kind === 'station' ? s.id : null,
       selectedSegment: s?.kind === 'segment' ? s.id : null,
       highlightLine: s?.kind === 'line' ? s.id : null,
+      journey: s?.kind === 'journey' ? s.legs : null,
     });
   }
 

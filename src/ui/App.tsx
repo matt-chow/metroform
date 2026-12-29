@@ -393,7 +393,13 @@ export function App() {
           {client.frame.speed === 0 && modal !== 'history' && <div className="paused-chip">Paused · Space to resume</div>}
           {client.frame.speed === FAST_SPEED && modal !== 'history' && <div className="paused-chip">Fast-forward · building paused</div>}
 
-          {modal === 'analytics' && <Analytics s={s} onClose={() => setModal(null)} />}
+          {modal === 'analytics' && <Analytics s={s} onClose={() => setModal(null)} onRoute={(a, b) => void client.journey(a, b).then((legs) => {
+            if (!legs?.length) { toast('No route between these stations right now', 'warn'); return; }
+            setModal(null);
+            tools?.select({ kind: 'journey', from: a, to: b, legs });
+            const st = s.cache?.stationById.get(a);
+            if (st) renderer?.focus(st.x, st.y);
+          })} />}
           {modal === 'saves' && <Saves client={client} s={s} onClose={() => setModal(null)} onLoaded={() => enterGame(0)} notify={(t, err) => toast(t, err ? 'warn' : 'good')} />}
           {modal === 'settings' && <Settings client={client} s={s} prefs={prefs} setPrefs={setPrefs} onClose={() => setModal(null)} onExport={() => void exportMap()} />}
           {modal === 'grants' && <Grants client={client} s={s} onClose={() => setModal(null)} notify={(t, err) => toast(t, err ? 'warn' : 'good')} />}

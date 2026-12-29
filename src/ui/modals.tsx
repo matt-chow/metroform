@@ -53,7 +53,7 @@ function Chart({ title, series, fmt, height = 120 }: { title: string; series: { 
   );
 }
 
-export function Analytics({ s, onClose }: { s: ClientState; onClose: () => void }) {
+export function Analytics({ s, onClose, onRoute }: { s: ClientState; onClose: () => void; onRoute: (a: number, b: number) => void }) {
   const info = s.info;
   const days: DayStats[] = useMemo(() => (info ? [...info.stats, info.today] : []), [info]);
   const [tab, setTab] = useState<'overview' | 'demand'>('overview');
@@ -67,7 +67,7 @@ export function Analytics({ s, onClose }: { s: ClientState; onClose: () => void 
       <div className="tabs" role="tablist">
         {(['overview', 'demand'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'overview' ? 'Overview' : 'Trips and demand'}</button>)}
       </div>
-      {tab === 'demand' && <DemandTab s={s} at={at} setAt={setAt} />}
+      {tab === 'demand' && <DemandTab s={s} at={at} setAt={setAt} onRoute={onRoute} />}
       {tab === 'overview' && <>
       <div className="kpis">
         <div><span>Population</span><b>{num(info.population)}</b></div>
@@ -139,7 +139,8 @@ const sumBy = (pairs: Pair[], end: 0 | 1) => {
 };
 
 /** Trip demand and live queues in one view, optionally narrowed to journeys starting or ending at one station. */
-function DemandTab({ s, at, setAt }: { s: ClientState; at: number; setAt: (id: number) => void }) {
+function DemandTab({ s, at, setAt, onRoute }: { s: ClientState; at: number; setAt: (id: number) => void; onRoute: (a: number, b: number) => void }) {
+  const route = (a: number, b: number) => <td><button className="link" onClick={() => onRoute(a, b)} title="Show this trip's route on the map">Route</button></td>;
   const info = s.info!, cache = s.cache!;
   const name = (id: number) => cache.stationById.get(id)?.name ?? '?';
   const mine = (p: Pair) => at < 0 || p[0] === at || p[1] === at;
@@ -175,20 +176,20 @@ function DemandTab({ s, at, setAt }: { s: ClientState; at: number; setAt: (id: n
       <section>
         <h3>Top trips</h3>
         <table className="table">
-          <thead><tr><th>From</th><th>To</th><th>Today</th><th>Yesterday</th></tr></thead>
+          <thead><tr><th>From</th><th>To</th><th>Today</th><th>Yesterday</th><th /></tr></thead>
           <tbody>
-            {trips.map((p) => <tr key={p.k}><td>{link(p.a)}</td><td>{link(p.b)}</td><td>{riders(p.t)}</td><td className="muted">{p.y ? riders(p.y) : '—'}</td></tr>)}
-            {!trips.length && empty(4, 'No trips yet. Connect stations with a line.')}
+            {trips.map((p) => <tr key={p.k}><td>{link(p.a)}</td><td>{link(p.b)}</td><td>{riders(p.t)}</td><td className="muted">{p.y ? riders(p.y) : '—'}</td>{route(p.a, p.b)}</tr>)}
+            {!trips.length && empty(5, 'No trips yet. Connect stations with a line.')}
           </tbody>
         </table>
       </section>
       <section>
         <h3>Waiting on platforms now</h3>
         <table className="table">
-          <thead><tr><th>At</th><th>Going to</th><th>Riders</th></tr></thead>
+          <thead><tr><th>At</th><th>Going to</th><th>Riders</th><th /></tr></thead>
           <tbody>
-            {waiting.slice(0, 10).map(([a, b, n]) => <tr key={`${a}.${b}`}><td>{link(a)}</td><td>{link(b)}</td><td>{riders(n)}</td></tr>)}
-            {!waiting.length && empty(3, 'Nobody is waiting')}
+            {waiting.slice(0, 10).map(([a, b, n]) => <tr key={`${a}.${b}`}><td>{link(a)}</td><td>{link(b)}</td><td>{riders(n)}</td>{route(a, b)}</tr>)}
+            {!waiting.length && empty(4, 'Nobody is waiting')}
           </tbody>
         </table>
       </section>

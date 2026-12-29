@@ -9,6 +9,7 @@ import {
 import { PER_FLOOR } from '../sim/city';
 import type { ClientState } from '../game/client';
 import type { Selection, ToolController } from './tools';
+import type { JourneyLeg } from '../sim/routing';
 import { money, num, pct } from './format';
 
 const UPGRADE_INFO: Record<keyof TrainUpgrades, [string, string]> = {
@@ -94,7 +95,29 @@ export function Inspector({ selection, ...p }: P & { selection: Selection }) {
     case 'train': return <TrainPanel id={selection.id} {...p} />;
     case 'building': return <BuildingPanel cell={selection.cell} {...p} />;
     case 'region': return <RegionPanel region={selection.region} {...p} />;
+    case 'journey': return <JourneyPanel {...selection} {...p} />;
   }
+}
+
+// shortcut: the route is fetched once when picked, so it goes stale if the network changes while it is shown
+function JourneyPanel({ from, to, legs, s, tools }: P & { from: number; to: number; legs: JourneyLeg[] }) {
+  const name = (id: number) => s.cache!.stationById.get(id)?.name ?? '?';
+  return (
+    <Panel title={`${name(from)} → ${name(to)}`} sub={legs.length === 1 ? 'Direct' : `${legs.length - 1} change${legs.length > 2 ? 's' : ''}`} onClose={() => tools.select(null)}>
+      <ol className="journey">
+        {legs.map((l, i) => {
+          const line = s.cache!.lineById.get(l.lineId);
+          return (
+            <li key={i}>
+              <button className="link" onClick={() => tools.select({ kind: 'line', id: l.lineId })}><span className="swatch" style={{ background: line?.color }} />{line?.name ?? 'Line'}</button>
+              {' '}from {name(l.from)} to {name(l.to)}, {l.segs.length} stop{l.segs.length === 1 ? '' : 's'}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="hint">The route riders take today, as planned from current services. Other lines are dimmed on the map.</p>
+    </Panel>
+  );
 }
 
 function StationPanel({ id, s, tools, free }: P & { id: number }) {

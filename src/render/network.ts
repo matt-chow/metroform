@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { offsetPolyline, polyline, sampleAt, type Polyline, type Pt } from '../sim/geometry';
 import type { NetCache } from '../sim/net';
+import type { JourneyLeg } from '../sim/routing';
 import { MAP_SIZE, T, WALK_RADIUS, type City, type Segment, type Station, type TrackKind } from '../sim/types';
 import type { NetView } from '../game/protocol';
 import { PAL } from './palette';
@@ -94,6 +95,8 @@ export interface NetStyle {
   highlightLine?: number | null;
   selectedStation?: number | null;
   selectedSegment?: number | null;
+  /** A rider's route to pick out: everything else is dimmed. */
+  journey?: JourneyLeg[] | null;
   waiting?: Record<number, number>;
   capacity?: (st: Station) => number;
   /** Draw every station's walking catchment (coverage overlay). */
@@ -132,6 +135,9 @@ export class NetworkLayer {
     this.clear(this.group);
     this.offsets.clear();
     const lineColor = new Map(net.lines.map((l) => [l.id, l.color]));
+    const trip = style.journey ? new Set(style.journey.flatMap((l) => l.segs.map((sg) => `${sg}:${l.lineId}`))) : null;
+    const tripSegs = new Set(style.journey?.flatMap((l) => l.segs));
+    const tripStops = new Set(style.journey?.flatMap((l) => [l.from, l.to]));
     const pillarPts: Pt[] = [];
     const isWater = (p: Pt) => {
       if (!city) return false;
@@ -154,13 +160,13 @@ export class NetworkLayer {
         if (seg.kind === 'surface') for (const piece of piecesWhere(pl, isWater)) this.add(ribbonGeometry(piece, bedW + 0.16, y - 0.005, 0), basic('#56606f'), 4);
         if (seg.kind === 'elevated') for (let s = 0.8; s < pl.length - 0.5; s += 1.6) pillarPts.push(sampleAt(pl, s));
       }
-      if (sel) this.add(ribbonGeometry(pl.pts, bedW + 0.3, y + 0.01, 0), basic('#ffd28a', { depthTest: false, opacity: 0.35 }), 9);
+      if (sel || tripSegs.has(seg.id)) this.add(ribbonGeometry(pl.pts, bedW + 0.3, y + 0.01, 0), basic('#ffd28a', { depthTest: false, opacity: 0.35 }), 9);
       // tier / signalling hint: thin centre stripe
       if (seg.tier > 0 && k === 0) this.add(ribbonGeometry(pl.pts, 0.06, y + 0.005, 0), basic(seg.tier === 2 ? '#a7c8ff' : '#7f8a9a'), 4);
       lines.forEach((lid, i) => {
         const off = (i - (k - 1) / 2) * LINE_GAP;
         this.offsets.set(`${seg.id}:${lid}`, off);
-        const dim = style.highlightLine != null && style.highlightLine !== lid;
+        const dim = (style.highlightLine != null && style.highlightLine !== lid) || (trip !== null && !trip.has(`${seg.id}:${lid}`));
         const color = style.colorFor?.(seg.id, lid) ?? lineColor.get(lid) ?? '#ffffff';
         const op = dim ? 0.18 : seg.kind === 'tunnel' ? 0.8 : 1;
         this.add(ribbonGeometry(pl.pts, LINE_W, y + 0.02, off), basic(color, { depthTest: false, opacity: op }), 10);
@@ -217,7 +223,7 @@ export class NetworkLayer {
         halo.renderOrder = 17;
         inner.add(halo);
       }
-      if (sel) { const h = pill(len, 0.62, '#ffd28a', 0.5); h.renderOrder = 18; inner.add(h); }
+      if (sel || tripStops.has(st.id)) { const h = pill(len, 0.62, '#ffd28a', 0.5); h.renderOrder = 18; inner.add(h); }
       if (sel || style.showCoverage) this.group.add(coverage(WALK_RADIUS[st.up.entrances], st.x, y - 0.03, st.y, sel));
       const ring = pill(len, lines.length > 1 ? 0.36 : 0.32, PAL.stationRing);
       ring.renderOrder = 20;
