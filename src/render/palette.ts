@@ -1,5 +1,5 @@
 type RGB = readonly [number, number, number];
-const DARK = {
+export const DARK = {
   bg: '#0c0f14',
   sea: '#0d1117',
   // lighter neutral land against brighter blue water: lighting multiplies both down, so they need a brightness gap, not just hue
@@ -20,7 +20,7 @@ const DARK = {
   stationRing: '#11151b',
   label: '#e9e5db',
 };
-const LIGHT: typeof DARK = {
+export const LIGHT: typeof DARK = {
   ...DARK,
   bg: '#c9ccd0',
   sea: '#b7c9d6',

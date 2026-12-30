@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MAP_SIZE, REGION_SIZE, REGIONS_PER_SIDE, T, type City } from '../sim/types';
-import { PAL, ZONE_TINT } from './palette';
+import { DARK, LIGHT, PAL, ZONE_TINT } from './palette';
 
 const PX = 8; // texture pixels per cell
 
@@ -10,15 +10,35 @@ export class Terrain {
   texture: THREE.CanvasTexture;
   mesh: THREE.Mesh;
   private water = document.createElement('canvas');
+  /** Dark-palette copy of the ground, faded in at night when the map follows the clock. */
+  private nightCanvas = document.createElement('canvas');
+  private nightTexture: THREE.CanvasTexture;
+  private uNight = { value: 0 };
+  /** Paint both palettes and crossfade them, instead of repainting on a theme switch. */
+  blend = false;
 
   constructor() {
     this.canvas.width = this.canvas.height = MAP_SIZE * PX;
     this.water.width = this.water.height = MAP_SIZE * PX;
-    this.texture = new THREE.CanvasTexture(this.canvas);
-    this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.anisotropy = 8;
+    this.nightCanvas.width = this.nightCanvas.height = MAP_SIZE * PX;
+    const tex = (c: HTMLCanvasElement) => {
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      return t;
+    };
+    this.texture = tex(this.canvas);
+    this.nightTexture = tex(this.nightCanvas);
     // emissiveMap lets the ground keep its own colours at night (see setNight)
     const mat = new THREE.MeshStandardMaterial({ map: this.texture, emissiveMap: this.texture, emissive: '#ffffff', emissiveIntensity: 0, roughness: 1, metalness: 0 });
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uNight = this.uNight;
+      sh.uniforms.uNightMap = { value: this.nightTexture };
+      const ground = 'mix(texture2D(map, vMapUv), texture2D(uNightMap, vMapUv), uNight)';
+      sh.fragmentShader = 'uniform float uNight;\nuniform sampler2D uNightMap;\n' + sh.fragmentShader
+        .replace('#include <map_fragment>', `diffuseColor *= ${ground};`)
+        .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance *= ${ground}.rgb;`);
+    };
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE), mat);
     this.mesh.rotation.x = -Math.PI / 2;
     this.mesh.position.set(MAP_SIZE / 2, 0, MAP_SIZE / 2);
@@ -64,12 +84,25 @@ export class Terrain {
   /** 0 = day, 1 = night: dim blue moonlight would otherwise blur land and water together. */
   setNight(night: number) {
     (this.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.45 * night;
+    this.uNight.value = this.blend ? night : 0;
   }
 
   draw(city: City) {
-    const N = MAP_SIZE;
     this.plantTrees(city);
-    const ctx = this.canvas.getContext('2d')!;
+    if (!this.blend) this.paint(city, this.canvas);
+    else {
+      const keep = { ...PAL };
+      Object.assign(PAL, LIGHT); this.paint(city, this.canvas);
+      Object.assign(PAL, DARK); this.paint(city, this.nightCanvas);
+      Object.assign(PAL, keep);
+      this.nightTexture.needsUpdate = true;
+    }
+    this.texture.needsUpdate = true;
+  }
+
+  private paint(city: City, canvas: HTMLCanvasElement) {
+    const N = MAP_SIZE;
+    const ctx = canvas.getContext('2d')!;
     // base land per cell, painted small then scaled up smoothly for soft district blends
     const small = document.createElement('canvas');
     small.width = small.height = N;
@@ -170,7 +203,6 @@ export class Terrain {
       ctx.stroke();
     }
     ctx.restore();
-    this.texture.needsUpdate = true;
   }
 }
 

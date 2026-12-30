@@ -7,7 +7,9 @@ import { unb64 } from '../sim/sim';
 import type { GameClient } from '../game/client';
 import { Buildings } from './buildings';
 import { NetworkLayer, type Blueprint, type NetStyle } from './network';
-import { PAL, setPalette, type MapTheme } from './palette';
+import { DARK, LIGHT, PAL, setPalette, type MapTheme } from './palette';
+
+const HEMI_SKY = '#b9c7e3';
 import { OverlayLayer, Terrain } from './terrain';
 import { TrainLayer } from './trains';
 
@@ -41,7 +43,7 @@ export class MapRenderer {
   private network = new NetworkLayer();
   private trains = new TrainLayer();
   private sun = new THREE.DirectionalLight('#fff1dc', 1.6);
-  private hemi = new THREE.HemisphereLight('#b9c7e3', '#151a21', 0.6);
+  private hemi = new THREE.HemisphereLight(HEMI_SKY, '#151a21', 0.6);
   private raf = 0;
   private drag: { x: number; y: number; moved: boolean; button: number } | null = null;
   private keys = new Set<string>();
@@ -166,10 +168,28 @@ export class MapRenderer {
     this.refreshOverlay();
   }
 
+  private sunOff = new THREE.Vector3(-60, 120, 45);
+  private tc = new THREE.Color();
+  private tc2 = new THREE.Color();
+  private tc3 = new THREE.Vector3();
   private sea = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshBasicMaterial({ color: PAL.sea }));
   private theme: MapTheme = 'dark';
-  /** Follow the clock: light by day, dark at night. */
-  autoTheme = false;
+  private auto = false;
+  /** Follow the clock: the ground, sky and sea fade between light by day and dark at night. */
+  get autoTheme() { return this.auto; }
+  set autoTheme(on: boolean) {
+    if (on === this.auto) return;
+    this.auto = this.terrain.blend = on;
+    const model = this.client.cityModel();
+    if (model) this.terrain.draw(model);
+    if (!on) {
+      this.renderer.setClearColor(PAL.bg);
+      this.sea.material.color.set(PAL.sea);
+      (this.terrain.trees.material as THREE.MeshStandardMaterial).color.set(PAL.tree);
+      this.sunOff.set(-60, 120, 45);
+      this.hemi.color.set(HEMI_SKY);
+    }
+  }
   private themeAt = 0;
   setTheme(t: MapTheme) {
     if (t === this.theme) return;
@@ -179,7 +199,8 @@ export class MapRenderer {
     this.renderer.setClearColor(PAL.bg);
     this.sea.material.color.set(PAL.sea);
     const model = this.client.cityModel();
-    if (model) this.terrain.draw(model);
+    // when blending, both palettes are already painted: only the tracks switch
+    if (model && !this.terrain.blend) this.terrain.draw(model);
     this.netKey = '';
     this.sync();
   }
@@ -277,7 +298,7 @@ export class MapRenderer {
     const sc = this.sun.shadow.camera;
     sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span; sc.near = 1; sc.far = 400;
     sc.updateProjectionMatrix();
-    this.sun.position.set(this.target.x - 60, 120, this.target.z + 45);
+    this.sun.position.copy(this.target).add(this.sunOff);
     this.sun.target.position.copy(this.target);
   }
 
@@ -450,8 +471,23 @@ export class MapRenderer {
       else if (this.theme === 'light' && day < 0.4) this.setTheme('dark');
     }
     this.sun.intensity = 0.45 + 1.35 * day;
-    this.sun.color.set('#9db1e0').lerp(new THREE.Color('#fff2dc'), day).lerp(new THREE.Color('#ffb27a'), Math.min(1, dusk) * 0.55);
+    this.sun.color.set('#9db1e0').lerp(this.tc.set('#fff2dc'), day).lerp(this.tc.set('#ffb27a'), Math.min(1, dusk) * 0.55);
     this.hemi.intensity = 0.42 + 0.33 * day;
+    if (this.auto) {
+      // golden hour: the hour before sunset and after sunrise, low warm light and long shadows
+      const golden = Math.min(1, Math.max(0, 1 - Math.abs(h - 18.6) / 1.4) + Math.max(0, 1 - Math.abs(h - 6.7) / 1.1));
+      this.sun.color.lerp(this.tc.set('#ffa257'), golden * 0.6);
+      this.sun.intensity *= 1 - 0.2 * golden;
+      this.hemi.color.set(HEMI_SKY).lerp(this.tc.set('#ffc896'), golden * 0.45);
+      // the sun rises in the east, crosses the sky and sets in the west; the moon hangs where the fixed light was
+      const a = Math.max(0, Math.min(1, (h - 5.5) / 15)) * Math.PI;
+      this.sunOff.set(110 * Math.cos(a), 25 + 110 * Math.sin(a), 45).lerp(this.tc3.set(-60, 120, 45), night);
+      this.sun.position.copy(this.target).add(this.sunOff);
+      const fade = (c: THREE.Color, dark: string, light: string) => c.set(dark).lerp(this.tc.set(light), day).lerp(this.tc.set('#e0a070'), golden * 0.18);
+      this.renderer.setClearColor(fade(this.tc2, DARK.bg, LIGHT.bg));
+      fade(this.sea.material.color, DARK.sea, LIGHT.sea);
+      (this.terrain.trees.material as THREE.MeshStandardMaterial).color.set(DARK.tree).lerp(this.tc.set(LIGHT.tree), day);
+    }
     this.buildings.setTime(h, night);
     this.terrain.setNight(night);
   }
