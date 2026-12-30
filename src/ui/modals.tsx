@@ -119,7 +119,7 @@ export function Analytics({ s, onClose, onRoute }: { s: ClientState; onClose: ()
         <div className="unlocks">
           {UNLOCKS.map((u) => {
             const on = net.unlocks.includes(u.id);
-            return <div key={u.id} className={`unlock${on ? ' on' : ''}`}><b>{u.name}</b><span>{on ? 'Unlocked' : `${u.pop ? `${num(u.pop)} pop · ` : ''}${num(u.riders)} daily riders`}</span><small>{u.desc}</small></div>;
+            return <div key={u.id} className={`unlock${on ? ' on' : ''}`}><b>{u.name}</b><span>{on ? 'Unlocked' : `${u.pop ? `${num(u.pop)} pop · ` : ''}${num(u.riders)} daily trips`}</span><small>{u.desc}</small></div>;
           })}
         </div>
       </section>
@@ -502,7 +502,7 @@ const MODES: { id: GameMode; name: string; desc: string }[] = [
 
 const randomSeed = () => Math.random().toString(36).slice(2, 8);
 
-export function NewGame({ onStart, onContinue, onLoadFile, canClose, onClose, latest }: { onStart: (o: { seed: string; mode: GameMode; cityName?: string }) => void; onContinue: () => void; onLoadFile: (f: File) => void; canClose: boolean; onClose: () => void; latest: SlotMeta | null }) {
+export function NewGame({ onStart, onLoadSlot, onLoadFile, canClose, onClose, latest, slots }: { onStart: (o: { seed: string; mode: GameMode; cityName?: string }) => void; onLoadSlot: (id: string) => void; slots: SlotMeta[]; onLoadFile: (f: File) => void; canClose: boolean; onClose: () => void; latest: SlotMeta | null }) {
   const [seed, setSeed] = useState(randomSeed);
   const [mode, setMode] = useState<GameMode>('organic');
   const [name, setName] = useState('');
@@ -515,10 +515,23 @@ export function NewGame({ onStart, onContinue, onLoadFile, canClose, onClose, la
           <div><h1>Metroform</h1></div>
         </div>
         {latest && (
-          <button className="continue" onClick={onContinue}>
+          <button className="continue" onClick={() => onLoadSlot(latest.id)}>
             <span>Continue</span>
             <small>{latest.cityName} · Day {latest.day} · {num(latest.population)} people</small>
           </button>
+        )}
+        {slots.length > 1 && (
+          <details className="title-saves">
+            <summary>Saved games ({slots.length})</summary>
+            <ul className="slots">
+              {slots.map((sl) => (
+                <li key={sl.id}>
+                  <div><b>{sl.name}</b><small>{sl.id === 'autosave' ? 'Autosave · ' : ''}{sl.cityName} · Day {sl.day} · {num(sl.population)} people · {sl.mode} · {new Date(sl.savedAt).toLocaleString()}</small></div>
+                  <div className="slot-actions"><button className="btn small" onClick={() => onLoadSlot(sl.id)}>Load</button></div>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         <div className="modes" role="radiogroup" aria-label="Game mode">
           {MODES.map((m) => (

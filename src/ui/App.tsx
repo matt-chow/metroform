@@ -141,7 +141,8 @@ export function App() {
   const [ridersOpen, setRidersOpen] = useState(false);
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
   const [toasts, setToasts] = useState<{ id: number; text: string; kind: string; x?: number; y?: number; at: number }[]>([]);
-  const [latest, setLatest] = useState<SlotMeta | null>(null);
+  const [slots, setSlots] = useState<SlotMeta[]>([]);
+  const latest = slots.find((x) => x.id === 'autosave') ?? slots[0] ?? null;
   const seenNotice = useRef(Infinity);
   const s = useSyncExternalStore(client.subscribe, client.getState);
   const ts = useSyncExternalStore(tools?.subscribe ?? noopSub, tools?.getState ?? nullState);
@@ -162,7 +163,7 @@ export function App() {
     client.newGame({ seed: 'harbour-light', mode: 'zen' });
     client.setSpeed(2);
     r.ambient = true;
-    void listSlots().then((l) => setLatest(l.find((x) => x.id === 'autosave') ?? l[0] ?? null)).catch(() => {});
+    void listSlots().then(setSlots).catch(() => {});
     return () => { r.dispose(); audio.dispose(); };
   }, [client, audio, toast]);
 
@@ -238,9 +239,8 @@ export function App() {
     audio.start();
   };
   const startNew = (o: { seed: string; mode: GameMode; cityName?: string }) => { client.newGame(o); enterGame(1); };
-  const continueLatest = async () => {
-    if (!latest) return;
-    const f = await readSlot(latest.id);
+  const loadSlot = async (id: string) => {
+    const f = await readSlot(id);
     if (!f) { toast('Save not found', 'warn'); return; }
     client.load(f);
     enterGame(0);
@@ -310,8 +310,8 @@ export function App() {
   return (
     <div className={`app${showUi ? '' : ' bare'}`}>
       <div className="map-host" ref={hostRef} />
-      {screen === 'title' && <NewGame latest={latest} canClose={false} onClose={() => {}} onStart={startNew} onContinue={() => void continueLatest()} onLoadFile={(f) => void loadFile(f)} />}
-      {screen === 'game' && modal === 'new' && <NewGame latest={null} canClose onClose={() => setModal(null)} onStart={startNew} onContinue={() => {}} onLoadFile={(f) => void loadFile(f)} />}
+      {screen === 'title' && <NewGame latest={latest} slots={slots} canClose={false} onClose={() => {}} onStart={startNew} onLoadSlot={(id) => void loadSlot(id)} onLoadFile={(f) => void loadFile(f)} />}
+      {screen === 'game' && modal === 'new' && <NewGame latest={null} slots={[]} canClose onClose={() => setModal(null)} onStart={startNew} onLoadSlot={() => {}} onLoadFile={(f) => void loadFile(f)} />}
       {ambient && <button className="ambient-exit" onClick={() => setAmbient(false)}>Press H to return</button>}
 
       {showUi && modal !== 'new' && (
