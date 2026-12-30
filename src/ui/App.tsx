@@ -7,17 +7,18 @@ import { FAST_SPEED, SPEEDS } from '../game/protocol';
 import type { GameMode, TrackKind } from '../sim/types';
 import { ToolController, type ToolId } from './tools';
 import { Inspector } from './panels';
-import { Analytics, Grants, Help, History, NewGame, Saves, Settings, type Prefs } from './modals';
+import { Analytics, Grants, Help, History, NewGame, Saves, Settings, Trains, type Prefs } from './modals';
 import { clock, dayLabel, money, num } from './format';
-import type { DayStats } from '../sim/types';
+import type { DayStats, Line } from '../sim/types';
+import type { InfoView } from '../game/protocol';
 
 const fine = (v: number) => `${v < 0 ? '−' : ''}${Math.abs(v) >= 1e6 ? `${(Math.abs(v) / 1e6).toFixed(2)}M` : `${Math.round(Math.abs(v) / 1e3)}k`}`;
 
 /** Day ledger: what came in and went out, and whether the network pays its way before construction. */
 function ledger(d: DayStats) {
   const capital = d.capital ?? 0, upkeep = d.upkeep ?? 0;
-  const running = d.costs - capital - upkeep;
-  return { fares: d.revenue, funding: d.funding, running, upkeep, capital, operating: d.revenue + d.funding - running - upkeep, net: d.revenue + d.funding - d.costs };
+  const running = d.costs - capital - upkeep, retail = d.retail ?? 0;
+  return { fares: d.revenue, retail, funding: d.funding, running, upkeep, capital, operating: d.revenue + retail + d.funding - running - upkeep, net: d.revenue + retail + d.funding - d.costs };
 }
 
 function FundsCard({ today, yesterday, week, balance, debt, onClose }: { today: DayStats; yesterday?: DayStats; week: DayStats[]; balance: number; debt: number; onClose: () => void }) {
@@ -33,6 +34,7 @@ function FundsCard({ today, yesterday, week, balance, debt, onClose }: { today: 
         <thead><tr><th /><th>Today so far</th><th>Yesterday</th></tr></thead>
         <tbody>
           {row('Fares', t.fares, y?.fares)}
+          {row('Station retail', t.retail, y?.retail)}
           {row('City funding', t.funding, y?.funding)}
           {row('Train running & crew', t.running, y?.running, -1)}
           {row('Maintenance', t.upkeep, y?.upkeep, -1)}
@@ -49,7 +51,34 @@ function FundsCard({ today, yesterday, week, balance, debt, onClose }: { today: 
   );
 }
 
-type ModalId = 'analytics' | 'grants' | 'saves' | 'settings' | 'help' | 'history' | 'new' | null;
+/** Boardings per line: today so far, yesterday, and since the last weekly subsidy. */
+function RidershipCard({ info, lines, onPick, onClose }: { info: InfoView; lines: Line[]; onPick: (id: number) => void; onClose: () => void }) {
+  const rows = lines.map((l) => ({ l, t: info.lineToday[l.id] ?? 0, y: info.lineYesterday[l.id] ?? 0, w: info.weekRiders[l.id] ?? 0 })).sort((a, b) => b.t - a.t);
+  const sum = (k: 't' | 'y' | 'w') => rows.reduce((a, r) => a + r[k], 0);
+  return (
+    <div className="funds-card riders panel" role="dialog" aria-label="Ridership by line">
+      <header><b>Ridership by line</b><button className="icon-btn" onClick={onClose} aria-label="Close">×</button></header>
+      <table>
+        <thead><tr><th /><th>Today</th><th>Yesterday</th><th>This week</th></tr></thead>
+        <tbody>
+          {rows.map(({ l, t, y, w }) => (
+            <tr key={l.id}>
+              <th><button className="link" onClick={() => onPick(l.id)}><i className="dot" style={{ background: l.color }} />{l.name}</button></th>
+              <td className="mono">{num(t)}</td>
+              <td className="mono">{num(y)}</td>
+              <td className="mono">{num(w)}</td>
+            </tr>
+          ))}
+          {!rows.length && <tr><th colSpan={4}>No lines yet</th></tr>}
+          <tr className="sum"><th>All lines</th><td className="mono">{num(sum('t'))}</td><td className="mono">{num(sum('y'))}</td><td className="mono">{num(sum('w'))}</td></tr>
+        </tbody>
+      </table>
+      <p className="hint">Boardings: a trip with a change counts on both lines, so these add up to more than trips.</p>
+    </div>
+  );
+}
+
+type ModalId = 'analytics' | 'trains' |'grants' | 'saves' | 'settings' | 'help' | 'history' | 'new' | null;
 
 const TOOLS: { id: ToolId; key: string; name: string; icon: ReactNode }[] = [
   { id: 'select', key: 'V', name: 'Select', icon: <path d="M6 4l11 6.5-5 1.2 3 5.8-2.2 1.1-3-5.8L6 16z" /> },
@@ -109,6 +138,7 @@ export function App() {
   const [overlay, setOverlay] = useState<OverlayMode>('none');
   const [ambient, setAmbient] = useState(false);
   const [fundsOpen, setFundsOpen] = useState(false);
+  const [ridersOpen, setRidersOpen] = useState(false);
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
   const [toasts, setToasts] = useState<{ id: number; text: string; kind: string; x?: number; y?: number; at: number }[]>([]);
   const [latest, setLatest] = useState<SlotMeta | null>(null);
@@ -308,7 +338,10 @@ export function App() {
                 </div>
               )}
               <div className="kpi"><span>Population</span><b className="mono">{num(info?.population ?? 0)}</b></div>
-              <div className="kpi"><span>Trips today</span><b className="mono">{num(info?.today.trips ?? 0)}</b></div>
+              <div className="funds-wrap">
+                <button className="kpi" aria-expanded={ridersOpen} title="Show ridership by line" onClick={() => setRidersOpen(!ridersOpen)}><span>Trips today</span><b className="mono">{num(info?.today.trips ?? 0)}</b></button>
+                {ridersOpen && info && net && <RidershipCard info={info} lines={net.lines} onPick={(id) => tools?.select({ kind: 'line', id })} onClose={() => setRidersOpen(false)} />}
+              </div>
             </div>
             <div className="spacer" />
             <div className="undo" role="group" aria-label="History">
@@ -317,6 +350,7 @@ export function App() {
             </div>
             <nav className="menu">
               <button onClick={() => setModal('analytics')}>Analytics</button>
+              <button onClick={() => setModal('trains')}>Trains</button>
               {!free && <button onClick={() => setModal('grants')}>Grants{info?.grants.active.length ? ` (${info.grants.active.length})` : ''}</button>}
               <button onClick={() => setModal('history')}>History</button>
               <button onClick={() => setModal('saves')}>Saves</button>
@@ -404,7 +438,8 @@ export function App() {
             const st = s.cache?.stationById.get(a);
             if (st) renderer?.focus(st.x, st.y);
           })} />}
-          {modal === 'saves' && <Saves client={client} s={s} onClose={() => setModal(null)} onLoaded={() => enterGame(0)} notify={(t, err) => toast(t, err ? 'warn' : 'good')} />}
+          {modal === 'trains' && <Trains s={s} onClose={() => setModal(null)} onPick={(id) => { tools?.select({ kind: 'train', id }); renderer?.focusTrain(id); setModal(null); }} />}
+          {modal === 'saves' &&<Saves client={client} s={s} onClose={() => setModal(null)} onLoaded={() => enterGame(0)} notify={(t, err) => toast(t, err ? 'warn' : 'good')} />}
           {modal === 'settings' && <Settings client={client} s={s} prefs={prefs} setPrefs={setPrefs} onClose={() => setModal(null)} onExport={() => void exportMap()} />}
           {modal === 'grants' && <Grants client={client} s={s} onClose={() => setModal(null)} notify={(t, err) => toast(t, err ? 'warn' : 'good')} />}
           {modal === 'help' && <Help onClose={() => setModal(null)} />}

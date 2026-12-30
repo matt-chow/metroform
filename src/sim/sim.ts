@@ -4,7 +4,7 @@ import { updateEvents } from './events';
 import { Pt, projectOnPolyline } from './geometry';
 import {
   ACCESSIBLE_COST, buildCache, DEPOT_COST, estimateStation, estimateTrack, findSegment, NetCache, patternCycle,
-  REGION_COST, REGION_POP, SEGMENT_UPGRADE_COST, segmentPath, STATION_UPGRADES, trainUpgradeCost, lineHasCBTC, fleetUpgrades,
+  REGION_COST, REGION_POP, SEGMENT_UPGRADE_COST, segmentPath, STATION_UPGRADES, RETAIL_SHARE, RETAIL_SPEND,trainUpgradeCost, lineHasCBTC, fleetUpgrades,
 } from './net';
 import { stationName } from './names';
 import { Rng, seedRng } from './rng';
@@ -50,6 +50,8 @@ export type Command =
   | { type: 'batch'; label: string; cmds: Command[] };
 
 export interface CommandResult { ok: boolean; error?: string; cost?: number; id?: number }
+/** One train's day: riders boarded and alighted, running and crew cost. */
+export interface TrainDay { on: number; off: number; cost: number }
 
 type Cell = [number, number, number, number, number];
 interface Snapshot { label: string; stations: string; segments: string; lines: string; trains: string; money: number; cells: Cell[] }
@@ -57,7 +59,7 @@ interface Snapshot { label: string; stations: string; segments: string; lines: s
 export const emptyDay = (day: number): DayStats => ({
   day, trips: 0, revenue: 0, costs: 0, funding: 0, balance: 0, population: 0, jobs: 0, avgJourney: 0, avgWait: 0, utilization: 0, gaveUp: 0, coverage: 0, stations: 0, trackKm: 0, trains: 0,
 });
-const defaultStationUp = (): StationUpgrades => ({ platformLen: 0, platforms: 0, entrances: 0, accessible: false, interchange: 0, depot: false });
+const defaultStationUp = (): StationUpgrades => ({ platformLen: 0, platforms: 0, entrances: 0, accessible: false, interchange: 0, depot: false, retail: 0 });
 
 export interface NewGameOptions { seed: string; mode: GameMode; cityName?: string }
 
@@ -71,8 +73,12 @@ export class Sim {
   crowd = new Map<string, number>();
   segFlow = new Map<number, number>(); // train passages per segment (decaying)
   stationBoard = new Map<number, number>(); // boardings per station today
-  private lineBoard = new Map<number, number>(); // boardings per line today
-  private lineDay = new Map<number, number>(); // boardings per line yesterday, replayed by skipDay
+  lineBoard = new Map<number, number>(); // boardings per line today
+  lineDay = new Map<number, number>(); // boardings per line yesterday, replayed by skipDay
+  // per train: riders on and off and running cost, today and yesterday; not saved, like lineBoard
+  trainToday = new Map<number, TrainDay>();
+  trainDay = new Map<number, TrainDay>();
+  lastStop = new Map<number, [number, number]>(); // train -> [boarded, alighted] at its latest stop
   // shortcut: not saved, so after loading it covers only the time since; persist it in SimState if that matters
   odToday = new Map<string, number>(); // trips wanted today, "origin.destination" station ids
   odDay = new Map<string, number>(); // the same for yesterday, replayed by skipDay
@@ -121,8 +127,16 @@ export class Sim {
 
   // ------------------------------------------------------------ derived state
   rebuild() {
+    const old = this.cache;
     this.cache = buildCache(this.s);
     this.cycleCache.clear();
+    // skips or loop toggled: spread each fleet over the new set of patterns
+    for (const line of this.s.lines) {
+      const n = this.cache.patterns.get(line.id)?.length ?? 0, was = old?.patterns.get(line.id)?.length;
+      if (!old || !n || n === was) continue;
+      const order = this.patternOrder(line, n);
+      this.s.trains.filter((t) => t.lineId === line.id).forEach((t, i) => { t.pattern = order[i % n]; });
+    }
     // trains whose route changed restart from the depot
     for (const t of this.s.trains) {
       const pats = this.cache.patterns.get(t.lineId);
@@ -248,6 +262,7 @@ export class Sim {
       this.charge((y.costs - (y.capital ?? 0) - (y.upkeep ?? 0)) * f);
       s.today.gaveUp += y.gaveUp * f;
       this.completeTrips(y.trips * f);
+      this.earnRetail((y.retail ?? 0) * f);
       let boardings = 0;
       for (const [id, n] of this.lineDay) {
         this.lineBoard.set(id, (this.lineBoard.get(id) ?? 0) + n * f);
@@ -255,6 +270,7 @@ export class Sim {
         boardings += n * f;
       }
       for (const [k, n] of this.odDay) this.odToday.set(k, (this.odToday.get(k) ?? 0) + n * f);
+      for (const [id, y] of this.trainDay) { const d = this.trainStat(id); d.on += y.on * f; d.off += y.off * f; d.cost += y.cost * f; }
       // keep the day's averages steady so charts don't dip to zero
       const a = this.acc;
       a.journeySum += y.avgJourney * (y.trips + y.gaveUp) * f;
@@ -372,7 +388,7 @@ export class Sim {
     // municipal funding rewards a city that is growing and moving well
     const served = this.derived.coveredPop / Math.max(1, pop);
     const reliability = d.trips > 0 ? d.trips / (d.trips + d.gaveUp) : 0.5;
-    let funding = s.mode === 'organic' ? 200000 + pop * 4 * (0.6 + 0.6 * served) + d.trips * 3.5 * (0.5 + reliability) : 0;
+    let funding = s.mode === 'organic' ? 200000 + pop * 4 * (0.6 + 0.6 * served) + d.trips * 2.75 * (0.5 + reliability) : 0;
     if (s.debt > 0 && funding > 0) {
       const repay = Math.min(s.debt, funding * 0.15);
       s.debt -= repay;
@@ -397,6 +413,8 @@ export class Sim {
     this.stationBoard.clear();
     this.lineDay = this.lineBoard;
     this.lineBoard = new Map();
+    this.trainDay = this.trainToday;
+    this.trainToday = new Map();
     this.odDay = this.odToday;
     this.odToday = new Map();
     s.today = emptyDay(this.day);
@@ -521,6 +539,12 @@ export class Sim {
     this.s.weekRiders[line.id] = (this.s.weekRiders[line.id] ?? 0) + boarded;
     this.lineBoard.set(line.id, (this.lineBoard.get(line.id) ?? 0) + boarded);
     this.stationBoard.set(stationId, (this.stationBoard.get(stationId) ?? 0) + boarded);
+    const ts = this.trainStat(t.id);
+    ts.on += boarded;
+    ts.off += alighted;
+    this.lastStop.set(t.id, [boarded, alighted]);
+    const retail = this.cache.stationById.get(stationId)?.up.retail ?? 0;
+    if (retail) this.earnRetail(boarded * RETAIL_SHARE[retail] * RETAIL_SPEND);
     const lf = loadOf(t) / cap;
     this.crowd.set(key, (this.crowd.get(key) ?? lf) * 0.7 + lf * 0.3);
     this.acc.loadSum += lf;
@@ -539,13 +563,27 @@ export class Sim {
     }
   }
 
+  private earnRetail(amount: number) {
+    if (this.s.mode !== 'organic' || amount <= 0) return;
+    this.s.money += amount;
+    this.s.today.retail = (this.s.today.retail ?? 0) + amount;
+  }
+
   runningCost(t: Train, line: Line, km: number, dt: number) {
     const leg = this.cache.patterns.get(t.lineId)?.[t.pattern]?.legs[t.leg];
     if (leg && km > 0) this.segFlow.set(leg.seg, (this.segFlow.get(leg.seg) ?? 0) + km / Math.max(0.01, leg.length * 0.1));
     if (this.s.mode !== 'organic') return;
     const spec = STOCK[line.stock];
     const crew = [55, 38, 24, 9][t.up.automation] * (dt / 3600);
-    this.charge(km * t.cars * spec.opCostKm * (1 - 0.1 * t.up.efficiency) + crew);
+    const cost = km * t.cars * spec.opCostKm * (1 - 0.1 * t.up.efficiency) + crew;
+    this.charge(cost);
+    this.trainStat(t.id).cost += cost;
+  }
+
+  private trainStat(id: number): TrainDay {
+    let d = this.trainToday.get(id);
+    if (!d) this.trainToday.set(id, (d = { on: 0, off: 0, cost: 0 }));
+    return d;
   }
 
   maybeBreak(t: Train, line: Line, km: number): boolean {
@@ -904,15 +942,7 @@ export class Sim {
         if (p.livery) line.livery = p.livery;
         if (p.headwayPeak !== undefined) line.headwayPeak = Math.max(0, Math.min(60, p.headwayPeak));
         if (p.headwayOff !== undefined) line.headwayOff = Math.max(0, Math.min(90, p.headwayOff));
-        if (p.skip) {
-          const had = line.skip.length > 0;
-          line.skip = p.skip.filter((n) => line.loop || (n !== line.stops[0] && n !== line.stops[line.stops.length - 1]));
-          // express runs added or removed: spread the fleet over the new set of patterns
-          if (had !== line.skip.length > 0) {
-            const per = (line.loop ? 2 : 1) * (line.skip.length ? 2 : 1);
-            s.trains.filter((t) => t.lineId === line.id).forEach((t, i) => { t.pattern = i % per; });
-          }
-        }
+        if (p.skip) line.skip = p.skip.filter((n) => line.loop || (n !== line.stops[0] && n !== line.stops[line.stops.length - 1]));
         if (p.loop !== undefined) {
           if (p.loop && !findSegment(this.cache, line.stops[0], line.stops[line.stops.length - 1])) throw new Error('Connect the two ends with track first');
           line.loop = p.loop && line.stops.length >= 3;
@@ -1113,7 +1143,18 @@ export class Sim {
     const n = Math.max(1, this.cache.patterns.get(line.id)?.length ?? (line.loop ? 2 : 1));
     const count = new Array<number>(n).fill(0);
     for (const t of this.s.trains) if (t.lineId === line.id && t.pattern < n) count[t.pattern]++;
-    return count.indexOf(Math.min(...count));
+    const min = Math.min(...count);
+    return this.patternOrder(line, n).find((p) => count[p] === min)!;
+  }
+
+  /**
+   * Order patterns are filled in. Express copies follow the all-stops ones (see linePatterns),
+   * so alternate them: on a loop with skips, two trains give all-stops one way and express the other.
+   */
+  private patternOrder(line: Line, n: number): number[] {
+    if (!line.skip.length || n < 2) return [...Array(n).keys()];
+    const h = n / 2;
+    return Array.from({ length: n }, (_, k) => (k % 2 ? h + (((k >> 1) + 1) % h) : k >> 1));
   }
 
   private buyTrains(line: Line, count: number): number {

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
-  ACCESSIBLE_COST, DEPOT_COST, REGION_COST, REGION_POP, SEGMENT_UPGRADE_COST, STATION_UPGRADES, lineHasCBTC, trainUpgradeCost, fleetUpgrades,
+  ACCESSIBLE_COST, DEPOT_COST, REGION_COST, REGION_POP, SEGMENT_UPGRADE_COST, STATION_UPGRADES, RETAIL_DESC, RETAIL_SHARE, RETAIL_SPEND, lineHasCBTC, trainUpgradeCost, fleetUpgrades,
 } from '../sim/net';
 import { LINE_COLORS, regionLabel, type Command } from '../sim/sim';
 import {
@@ -11,7 +11,7 @@ import { lotCells } from '../sim/worldgen';
 import type { ClientState } from '../game/client';
 import type { Selection, ToolController } from './tools';
 import type { JourneyLeg } from '../sim/routing';
-import { money, num, pct } from './format';
+import { money, num, pct, trainMoney } from './format';
 
 const UPGRADE_INFO: Record<keyof TrainUpgrades, [string, string]> = {
   speed: ['Traction', 'Higher top speed'],
@@ -150,12 +150,13 @@ function StationPanel({ id, s, tools, free }: P & { id: number }) {
         <Stat k="Boardings today" v={num(info?.boardings[id] ?? 0)} />
         <Stat k="Residents nearby" v={num(c?.res ?? 0)} />
         <Stat k="Jobs nearby" v={num(c ? c.jobs.reduce((a, b) => a + b, 0) : 0)} />
+        {st.up.retail > 0 && <Stat k="Retail today" v={money((info?.boardings[id] ?? 0) * RETAIL_SHARE[st.up.retail] * RETAIL_SPEND)} />}
       </div>
       <h4>Upgrades</h4>
       {(Object.keys(STATION_UPGRADES) as (keyof typeof STATION_UPGRADES)[]).map((k) => {
         const u = STATION_UPGRADES[k];
         const cur = st.up[k];
-        return <Upgrade key={k} free={free} name={u.name} value={u.label(cur)} cost={cur >= u.max ? null : u.cost[cur + 1] * mult} onBuy={() => run({ type: 'upgradeStation', id, key: k })} />;
+        return <Upgrade key={k} free={free} name={u.name} value={u.label(cur)} cost={cur >= u.max ? null : u.cost[cur + 1] * mult} reason={k === 'retail' ? RETAIL_DESC[cur + 1] : undefined} onBuy={() => run({ type: 'upgradeStation', id, key: k })} />;
       })}
       <Upgrade free={free} name="Step-free access" value={st.up.accessible ? 'Lifts and ramps' : 'Stairs only'} cost={st.up.accessible ? null : ACCESSIBLE_COST} onBuy={() => run({ type: 'upgradeStation', id, key: 'accessible' })} />
       <Upgrade free={free} name="Maintenance depot" value={st.up.depot ? 'Stores 12 more trains' : 'None'} cost={st.up.depot ? null : DEPOT_COST} onBuy={() => run({ type: 'upgradeStation', id, key: 'depot' })} />
@@ -328,12 +329,16 @@ function TrainPanel({ id, s, tools, free }: P & { id: number }) {
   const line = s.cache!.lineById.get(t.lineId) as Line | undefined;
   const run = (c: Command) => void tools.run(c);
   const stateName = { run: 'Running', dwell: 'At platform', hold: 'Holding for spacing', stored: 'In depot', broken: 'Broken down', transfer: 'Transferring' }[t.state];
+  const last = s.info?.lastStop[id];
+  const m = s.info && trainMoney(s.info, id);
   return (
     <Panel accent={line?.color} title={`Train ${t.id}`} onClose={() => tools.select(null)} sub={`${line?.name ?? ''} · ${stateName}`}>
       <div className="stats">
-        <Stat k="Load" v={`${num(t.load)} / ${num(t.cap)}`} warn={t.load > t.cap * 0.9} />
+        <Stat k="Load" v={<>{num(t.load)} / {num(t.cap)}{last && <span className="stop-delta" title="Boarded / alighted at the last stop"> <span className="good">+{num(last[0])}</span> / <span className="bad">−{num(last[1])}</span></span>}</>} warn={t.load > t.cap * 0.9} />
         <Stat k="Carriages" v={t.cars} />
         <Stat k="Since service" v={`${(t.odo / 10).toFixed(0)} km`} />
+        {m && <Stat k="Riders today" v={num(m.riders)} />}
+        {m && !free && <Stat k="Profit today" v={<span className={m.profit < 0 ? 'bad' : 'good'} title={`Fares ${money(m.fares)} − running ${money(m.cost)}`}>{money(m.profit, true)}</span>} />}
       </div>
       <div className="meter"><span style={{ width: pct(Math.min(1, t.load / Math.max(1, t.cap))) }} /></div>
       <h4>Upgrades</h4>

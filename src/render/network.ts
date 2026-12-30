@@ -95,6 +95,7 @@ export interface NetStyle {
   highlightLine?: number | null;
   selectedStation?: number | null;
   selectedSegment?: number | null;
+  selectedTrain?: number | null;
   /** A rider's route to pick out: everything else is dimmed. */
   journey?: JourneyLeg[] | null;
   waiting?: Record<number, number>;

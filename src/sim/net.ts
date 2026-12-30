@@ -182,7 +182,7 @@ export function estimateStation(city: City, x: number, y: number, level: TrackKi
   if (level !== 'surface' && !unlocks.includes(level) && !ignoreLocks) errors.push(`${level === 'tunnel' ? 'Underground' : 'Elevated'} stations not unlocked yet`);
   let cost = STATION_COST[level];
   const demolish: number[] = [];
-  if (level === 'surface' && city.floors[i] > 0) {
+  if (level !== 'tunnel' && city.floors[i] > 0) { // elevated stations stand on the ground too
     for (const j of lotCells(city, i)) { demolish.push(j); cost += city.floors[j] * COMPENSATION_PER_FLOOR; }
     warnings.push('Demolishes a building');
   }
@@ -194,7 +194,12 @@ export const STATION_UPGRADES = {
   platforms: { name: 'Platform faces', max: 2, cost: [0, 5e6, 9e6], label: (v: number) => `${[2, 4, 6][v]} platforms` },
   entrances: { name: 'Entrances', max: 2, cost: [0, 1.5e6, 3e6], label: (v: number) => `${v + 1} entrance${v ? 's' : ''}` },
   interchange: { name: 'Interchange', max: 2, cost: [0, 2e6, 4e6], label: (v: number) => ['Basic', 'Linked concourse', 'Cross-platform'][v] },
+  retail: { name: 'Retail', max: 3, cost: [0, 0.4e6, 2.5e6, 8e6], label: (v: number) => ['None', 'Leased kiosks', 'Station store', 'Mall above'][v] },
 } as const;
+export const RETAIL_DESC = ['', 'Lease station space for small retail uses', 'Build a store in the station for more income', 'Build a mall on top of the station to boost your income'];
+/** Share of boarding riders who buy something, by retail level, and what they spend. */
+export const RETAIL_SHARE = [0, 0.05, 0.15, 0.3];
+export const RETAIL_SPEND = 6;
 export const ACCESSIBLE_COST = 1.2e6;
 export const DEPOT_COST = 9e6;
 export const SEGMENT_UPGRADE_COST = { tier: [0, 0.35e6, 0.8e6], signal: [0, 0.25e6, 0.6e6] }; // per cell

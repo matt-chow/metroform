@@ -1,5 +1,5 @@
 import type { Catchment } from '../sim/city';
-import type { Command, CommandResult, NewGameOptions } from '../sim/sim';
+import type { Command, CommandResult, NewGameOptions, TrainDay } from '../sim/sim';
 import type { SaveFile } from '../sim/serialize';
 import type { JourneyLeg } from '../sim/routing';
 import type {
@@ -26,6 +26,9 @@ export interface InfoView {
   headway: Record<string, number>; catchment: Record<number, Catchment>; population: number; jobs: number; coveredPop: number;
   access: Float32Array; covered: Uint8Array; changes: { t: number; label: string }[];
   grants: { active: string[]; done: string[] }; grantProgress: GrantMetrics; weekRiders: Record<number, number>;
+  /** boardings per line, today so far and all of yesterday */ lineToday: Record<number, number>; lineYesterday: Record<number, number>;
+  /** per train, today so far and all of yesterday */ trainToday: Record<number, TrainDay>; trainYesterday: Record<number, TrainDay>;
+  /** per train: [boarded, alighted] at its latest stop */ lastStop: Record<number, [number, number]>;
 }
 
 export interface FrameView { time: number; money: number; trains: Float32Array; speed: number }

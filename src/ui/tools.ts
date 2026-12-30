@@ -67,6 +67,7 @@ export class ToolController {
       selectedStation: s?.kind === 'station' ? s.id : null,
       selectedSegment: s?.kind === 'segment' ? s.id : null,
       highlightLine: s?.kind === 'line' ? s.id : null,
+      selectedTrain: s?.kind === 'train' ? s.id : null,
       journey: s?.kind === 'journey' ? s.legs : null,
     });
   }
@@ -287,8 +288,10 @@ export class ToolController {
         const node: DraftNode = p.kind === 'station' && p.id !== undefined ? { id: p.id } : this.snap(p);
         const draft = st.draft;
         const first = draft[0];
-        // clicking the first stop again closes a loop
-        if (st.tool === 'line' && !st.extend && draft.length >= 3 && 'id' in node && first && 'id' in first && first.id === node.id) { void this.commitLine(true); return; }
+        // clicking the first stop again closes a loop; a new (unbuilt) first stop or a near miss matches by position
+        const fp = first && this.nodePt(first);
+        const closes = first && ('id' in node ? 'id' in first && first.id === node.id : fp && Math.hypot(fp.x - node.x, fp.y - node.y) < 1.5);
+        if (st.tool === 'line' && !st.extend && draft.length >= 3 && closes) { void this.commitLine(true); return; }
         const last = draft[draft.length - 1];
         // a repeat click on the last node is the first half of a double-click, which finishes the line
         if (last && ('id' in last ? 'id' in node && last.id === node.id : !('id' in node) && last.x === node.x && last.y === node.y)) return;

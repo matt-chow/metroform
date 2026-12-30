@@ -72,6 +72,8 @@ function publish(force = false) {
         headway: Object.fromEntries(sim.routes.headway), catchment, population: d.population, jobs: d.jobs, coveredPop: d.coveredPop,
         access: sendAccess ? d.access.slice() : new Float32Array(0), covered: sendAccess ? d.covered.slice() : new Uint8Array(0), changes: s.changes,
         grants: s.grants, grantProgress: sim.grantMetrics(), weekRiders: s.weekRiders,
+        lineToday: Object.fromEntries(sim.lineBoard), lineYesterday: Object.fromEntries(sim.lineDay),
+        trainToday: Object.fromEntries(sim.trainToday), trainYesterday: Object.fromEntries(sim.trainDay), lastStop: Object.fromEntries(sim.lastStop),
       },
     });
   }

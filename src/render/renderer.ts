@@ -287,6 +287,12 @@ export class MapRenderer {
     this.updateCamera();
   }
 
+  /** Centre the view on a train, if it is out on the track. */
+  focusTrain(id: number) {
+    const p = this.trains.positions.get(id);
+    if (p) this.focus(p.x, p.y);
+  }
+
   focus(x: number, y: number, zoom?: number) {
     this.target.set(x, 0, y);
     if (zoom) this.zoom = zoom;
@@ -426,7 +432,7 @@ export class MapRenderer {
     const { net, cache } = c.state;
     if (net && cache && !this.history) {
       const alpha = Math.max(0, Math.min(1, (now - c.frameAt) / Math.max(8, c.frameInterval)));
-      this.trains.update(c.frame.trains, c.prevFrame.trains, alpha, net, cache, (s, l) => this.network.lineOffset(s, l), now / 1000, this.style.highlightLine ?? null);
+      this.trains.update(c.frame.trains, c.prevFrame.trains, alpha, net, cache, (s, l) => this.network.lineOffset(s, l), now / 1000, this.style.highlightLine ?? null, this.style.selectedTrain ?? null);
     }
     this.renderer.render(this.scene, this.camera);
     this.updateLabels();

@@ -20,15 +20,16 @@ varying vec3 vCol;
 
 const VERTEX = /* glsl */ `
 vec3 sgn = sign(position);
-#ifdef LOWPOLY
-float rr = 0.0; // plain box: no bevel to inset
-#else
 float rr = min(0.06, min(aBox.x, aBox.z) * 0.25);
-#endif
 vec3 transformed;
+#ifdef LOWPOLY
+// plain box, but as tall as the bevelled one: thin pitches and car parks would otherwise sit on the ground and z-fight
+transformed = vec3(sgn.x * aBox.x * 0.5, sgn.y > 0.0 ? max(aBox.y, 2.0 * rr) : 0.0, sgn.z * aBox.z * 0.5);
+#else
 transformed.x = sgn.x * (aBox.x * 0.5 - rr) + normal.x * rr;
 transformed.z = sgn.z * (aBox.z * 0.5 - rr) + normal.z * rr;
 transformed.y = (sgn.y > 0.0 ? max(aBox.y - rr, rr) : rr) + normal.y * rr;
+#endif
 vLocal = transformed;
 vBox = aBox;
 vInfo = aInfo;

@@ -49,6 +49,7 @@ export interface StationUpgrades {
   accessible: boolean;
   interchange: number; // 0..2 -> faster transfers
   depot: boolean;
+  retail: number; // 0..3 -> none / leased kiosks / station store / mall above
 }
 
 export interface Station {
@@ -138,6 +139,7 @@ export interface DayStats {
   day: number;
   trips: number;
   revenue: number;
+  retail?: number; // station shop income (absent in older saves)
   costs: number;
   capital?: number; // part of costs spent on construction and purchases (absent in older saves)
   upkeep?: number; // part of costs spent on nightly maintenance

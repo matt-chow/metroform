@@ -57,6 +57,7 @@ export function deserialize(file: unknown): SimState {
   city.built = new Uint16Array(built.buffer, built.byteOffset, built.byteLength / 2);
   const s = st as unknown as SimState;
   if (!Array.isArray(s.stations) || !Array.isArray(s.lines) || !Array.isArray(s.trains) || s.city.floors.length !== s.city.w * s.city.h) throw new Error('Save file is corrupted');
+  for (const x of s.stations) x.up.retail ??= 0; // saves from before station retail
   if (f.version < 2) upgradeV1(s);
   if (!s.city.terrain.includes(T.FOREST)) plantForests(s); // also catches saves stamped v2 before forests reached them
   s.version = SAVE_VERSION;

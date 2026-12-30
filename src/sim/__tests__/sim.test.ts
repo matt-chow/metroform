@@ -279,8 +279,36 @@ describe('simulation', () => {
     const r = sim.apply({ type: 'createLine', stops: [ids[0], ids[1], ids[2]], kind: 'surface', loop: true });
     expect(r.error).toBeUndefined();
     expect(sim.cache.patterns.get(r.id!)!.length).toBe(2);
+    // a two-train loop given skips still runs an express (four patterns, not both trains on all-stops)
+    expect(sim.apply({ type: 'editLine', id: r.id!, patch: { skip: [ids[1]] } }).ok).toBe(true);
+    sim.step();
+    expect(sim.s.trains.filter((t) => t.lineId === r.id).map((t) => t.pattern).sort()).toEqual([0, 3]);
     sim.run(6 * 3600);
     expect(sim.s.today.trips).toBeGreaterThan(0);
+  });
+
+  it('earns station retail income from boardings', () => {
+    const { sim, ids } = starter('retail');
+    sim.s.money = 1e9;
+    for (const id of ids) expect(sim.apply({ type: 'upgradeStation', id, key: 'retail' }).ok).toBe(true);
+    expect(sim.s.stations.find((x) => x.id === ids[0])!.up.retail).toBe(1);
+    sim.run(6 * 3600);
+    expect(sim.s.today.retail ?? 0).toBeGreaterThan(0);
+    // a save from before retail loads with none
+    const file = serialize(sim.s);
+    for (const st of (file.state as { stations: { up: Record<string, unknown> }[] }).stations) delete st.up.retail;
+    expect(deserialize(JSON.parse(JSON.stringify(file))).stations[0].up.retail).toBe(0);
+  });
+
+  it('tracks riders and running cost per train', () => {
+    const { sim } = starter('per-train');
+    sim.run(6 * 3600);
+    const trains = [...sim.trainToday.values()];
+    const lines = [...sim.lineBoard.values()].reduce((a, b) => a + b, 0);
+    expect(lines).toBeGreaterThan(0);
+    expect(trains.reduce((a, d) => a + d.on, 0)).toBeCloseTo(lines, 3);
+    expect(trains.every((d) => d.cost > 0)).toBe(true);
+    expect(sim.lastStop.size).toBeGreaterThan(0);
   });
 
   it('recovers from bankruptcy', () => {

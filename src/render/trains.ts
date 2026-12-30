@@ -18,6 +18,7 @@ export class TrainLayer {
   private q = new THREE.Quaternion();
   private c = new THREE.Color();
   private white = new THREE.Color('#ffffff');
+  private gold = new THREE.Color('#ffd28a');
   private up = new THREE.Vector3(0, 1, 0);
   /** Latest screen-space positions for picking: id -> world xz. */
   positions = new Map<number, { x: number; y: number }>();
@@ -32,7 +33,7 @@ export class TrainLayer {
     this.mesh.count = 0;
   }
 
-  update(cur: Float32Array, prev: Float32Array, alpha: number, net: NetView, cache: NetCache, lineOffset: (seg: number, line: number) => number, time: number, highlightLine: number | null) {
+  update(cur: Float32Array, prev: Float32Array, alpha: number, net: NetView, cache: NetCache, lineOffset: (seg: number, line: number) => number, time: number, highlightLine: number | null, selected: number | null = null) {
     const prevById = new Map<number, number>();
     for (let i = 0; i + TRAIN_STRIDE <= prev.length; i += TRAIN_STRIDE) prevById.set(prev[i + 8], i);
     const lineById = cache.lineById;
@@ -61,8 +62,12 @@ export class TrainLayer {
       const gen = t ? Object.values(t.up).reduce((a, b) => a + b, 0) : 0;
       this.c.set(line.color).lerp(this.white, Math.min(0.85, 0.62 + gen * 0.02));
       if (state === 3 && Math.floor(time / 2) % 2 === 0) this.c.set('#ff6b5b');
-      const dim = highlightLine != null && highlightLine !== lineId;
+      const dim = (highlightLine != null && highlightLine !== lineId) || (selected != null && selected !== id);
       if (dim) this.c.multiplyScalar(0.35);
+      // the selected train pulses gold and stands out larger so it can be followed
+      const sel = selected === id;
+      if (sel) this.c.lerp(this.gold, 0.5 + 0.5 * Math.sin(time * 6));
+      const grow = sel ? 1.6 : 1;
       for (let k = 0; k < cars && n < this.cap; k++) {
         const s = pos - k * CAR - CAR / 2;
         // rear cars not yet off the previous leg are drawn on it
@@ -75,7 +80,7 @@ export class TrainLayer {
         if (k === 0) this.positions.set(id, { x, y: z });
         this.q.setFromAxisAngle(this.up, -p.angle);
         const nose = line.stock === 'express' && (k === 0 || k === cars - 1) ? 0.92 : 1;
-        this.m.compose(new THREE.Vector3(x, LEVEL_Y[level] + 0.1 + h / 2, z), this.q, new THREE.Vector3(CAR * 0.9 * nose, h, w));
+        this.m.compose(new THREE.Vector3(x, LEVEL_Y[level] + 0.1 + h / 2, z), this.q, new THREE.Vector3(CAR * 0.9 * nose, h * grow, w * grow));
         this.mesh.setMatrixAt(n, this.m);
         this.mesh.setColorAt(n, this.c);
         n++;

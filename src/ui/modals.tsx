@@ -5,7 +5,7 @@ import type { GameClient, ClientState } from '../game/client';
 import { deleteSlot, exportFile, importFile, listSlots, readSlot, writeSlot, type SlotMeta } from '../game/storage';
 import type { SaveFile } from '../sim/serialize';
 import type { MapRenderer } from '../render/renderer';
-import { clock, money, num, pct } from './format';
+import { clock, money, num, pct, trainMoney } from './format';
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -124,6 +124,59 @@ export function Analytics({ s, onClose, onRoute }: { s: ClientState; onClose: ()
         </div>
       </section>
       </>}
+    </Modal>
+  );
+}
+
+type TrainSort = 'id' | 'line' | 'load' | 'riders' | 'fares' | 'cost' | 'profit';
+const TRAIN_STATE: Record<string, string> = { run: 'Running', dwell: 'At platform', hold: 'Holding', stored: 'In depot', broken: 'Broken down', transfer: 'Transferring' };
+
+/** Every train, filterable by line and sortable, with what it carried and earned. */
+export function Trains({ s, onClose, onPick }: { s: ClientState; onClose: () => void; onPick: (id: number) => void }) {
+  const [line, setLine] = useState(0);
+  const [day, setDay] = useState<'today' | 'yesterday'>('today');
+  const [sort, setSort] = useState<{ k: TrainSort; desc: boolean }>({ k: 'profit', desc: false });
+  const info = s.info, net = s.net, cache = s.cache;
+  if (!info || !net || !cache) return null;
+  const free = s.init?.mode !== 'organic';
+  const rows = net.trains.filter((t) => !line || t.lineId === line).map((t) => ({ t, l: cache.lineById.get(t.lineId), ...trainMoney(info, t.id, day === 'yesterday') }));
+  const val = (r: (typeof rows)[number]): number | string => sort.k === 'id' ? r.t.id : sort.k === 'line' ? r.l?.name ?? '' : sort.k === 'load' ? r.t.load / Math.max(1, r.t.cap) : r[sort.k];
+  rows.sort((a, b) => { const x = val(a), y = val(b); const c = x < y ? -1 : x > y ? 1 : 0; return sort.desc ? -c : c; });
+  const losing = rows.filter((r) => r.profit < 0).length;
+  const th = (k: TrainSort, label: string) => (
+    <th aria-sort={sort.k === k ? (sort.desc ? 'descending' : 'ascending') : 'none'}>
+      <button className="link" onClick={() => setSort({ k, desc: sort.k === k ? !sort.desc : k !== 'id' && k !== 'line' && k !== 'profit' })}>{label}{sort.k === k ? (sort.desc ? ' ▾' : ' ▴') : ''}</button>
+    </th>
+  );
+  return (
+    <Modal title="Trains" onClose={onClose} wide>
+      <div className="row-inputs">
+        <label>Line <select value={line} onChange={(e) => setLine(Number(e.target.value))}>
+          <option value={0}>All lines</option>
+          {net.lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+        </select></label>
+        <label>Day <select value={day} onChange={(e) => setDay(e.target.value as 'today' | 'yesterday')}>
+          <option value="today">Today so far</option>
+          <option value="yesterday">Yesterday</option>
+        </select></label>
+      </div>
+      {!free && <p className="hint">{rows.length} train{rows.length === 1 ? '' : 's'}{rows.length ? `, ${losing} losing money` : ''}. Fares are shared out per boarding; profit is fares minus running and crew cost, before maintenance.</p>}
+      <table className="table">
+        <thead><tr>{th('id', 'Train')}{th('line', 'Line')}<th>State</th>{th('load', 'Load')}{th('riders', 'Riders')}{!free && <>{th('fares', 'Fares')}{th('cost', 'Running')}{th('profit', 'Profit')}</>}</tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.t.id}>
+              <td><button className="link" onClick={() => onPick(r.t.id)} title="Select and follow this train">Train {r.t.id}</button></td>
+              <td><i className="dot" style={{ background: r.l?.color }} />{r.l?.name}</td>
+              <td>{TRAIN_STATE[r.t.state]}</td>
+              <td className={r.t.load > r.t.cap * 0.9 ? 'warn' : ''}>{num(r.t.load)} / {num(r.t.cap)}</td>
+              <td>{num(r.riders)}</td>
+              {!free && <><td>{money(r.fares)}</td><td>{money(r.cost)}</td><td className={r.profit < 0 ? 'bad' : 'good'}>{money(r.profit, true)}</td></>}
+            </tr>
+          ))}
+          {!rows.length && <tr><td colSpan={8} className="muted">No trains</td></tr>}
+        </tbody>
+      </table>
     </Modal>
   );
 }
