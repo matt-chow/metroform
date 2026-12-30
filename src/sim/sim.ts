@@ -75,6 +75,8 @@ export class Sim {
   stationBoard = new Map<number, number>(); // boardings per station today
   lineBoard = new Map<number, number>(); // boardings per line today
   lineDay = new Map<number, number>(); // boardings per line yesterday, replayed by skipDay
+  lineXfer = new Map<number, number>(); // riders per line today who left it to change trains
+  lineXferDay = new Map<number, number>(); // the same for yesterday
   // per train: riders on and off and running cost, today and yesterday; not saved, like lineBoard
   trainToday = new Map<number, TrainDay>();
   trainDay = new Map<number, TrainDay>();
@@ -269,6 +271,7 @@ export class Sim {
         s.weekRiders[id] = (s.weekRiders[id] ?? 0) + n * f;
         boardings += n * f;
       }
+      for (const [id, n] of this.lineXferDay) this.lineXfer.set(id, (this.lineXfer.get(id) ?? 0) + n * f);
       for (const [k, n] of this.odDay) this.odToday.set(k, (this.odToday.get(k) ?? 0) + n * f);
       for (const [id, y] of this.trainDay) { const d = this.trainStat(id); d.on += y.on * f; d.off += y.off * f; d.cost += y.cost * f; }
       // keep the day's averages steady so charts don't dip to zero
@@ -413,6 +416,8 @@ export class Sim {
     this.stationBoard.clear();
     this.lineDay = this.lineBoard;
     this.lineBoard = new Map();
+    this.lineXferDay = this.lineXfer;
+    this.lineXfer = new Map();
     this.trainDay = this.trainToday;
     this.trainToday = new Map();
     this.odDay = this.odToday;
@@ -508,7 +513,7 @@ export class Sim {
     const r = this.routes;
     const S = r.stations.length;
     const oNode = r.occIndex.get(key);
-    let alighted = 0, boarded = 0;
+    let alighted = 0, boarded = 0, xfer = 0;
     for (const [dk, n] of Object.entries(t.load)) {
       const d = Number(dk);
       const dNode = r.sIndex.get(d);
@@ -516,6 +521,7 @@ export class Sim {
       if (nxt === -1 || nxt < S) {
         // arrived, transferring, or no longer routable on this train
         alighted += n;
+        if (d !== stationId) xfer += n;
         delete t.load[d];
         this.enqueue(stationId, d, n);
       }
@@ -538,6 +544,7 @@ export class Sim {
     this.acc.boardings += boarded;
     this.s.weekRiders[line.id] = (this.s.weekRiders[line.id] ?? 0) + boarded;
     this.lineBoard.set(line.id, (this.lineBoard.get(line.id) ?? 0) + boarded);
+    if (xfer) this.lineXfer.set(line.id, (this.lineXfer.get(line.id) ?? 0) + xfer);
     this.stationBoard.set(stationId, (this.stationBoard.get(stationId) ?? 0) + boarded);
     const ts = this.trainStat(t.id);
     ts.on += boarded;

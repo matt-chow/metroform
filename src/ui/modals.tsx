@@ -56,7 +56,7 @@ function Chart({ title, series, fmt, height = 120 }: { title: string; series: { 
 export function Analytics({ s, onClose, onRoute }: { s: ClientState; onClose: () => void; onRoute: (a: number, b: number) => void }) {
   const info = s.info;
   const days: DayStats[] = useMemo(() => (info ? [...info.stats, info.today] : []), [info]);
-  const [tab, setTab] = useState<'overview' | 'demand'>('overview');
+  const [tab, setTab] = useState<'overview' | 'lines' | 'demand'>('overview');
   const [at, setAt] = useState(-1);
   if (!info || !s.net || !s.cache) return null;
   const col = (k: keyof DayStats) => days.map((d) => d[k] as number);
@@ -65,8 +65,9 @@ export function Analytics({ s, onClose, onRoute }: { s: ClientState; onClose: ()
   return (
     <Modal title="Analytics" onClose={onClose} wide>
       <div className="tabs" role="tablist">
-        {(['overview', 'demand'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'overview' ? 'Overview' : 'Trips and demand'}</button>)}
+        {(['overview', 'lines', 'demand'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{{ overview: 'Overview', lines: 'Lines', demand: 'Trips and demand' }[t]}</button>)}
       </div>
+      {tab === 'lines' && <LinesTab s={s} />}
       {tab === 'demand' && <DemandTab s={s} at={at} setAt={setAt} onRoute={onRoute} />}
       {tab === 'overview' && <>
       <div className="kpis">
@@ -179,6 +180,45 @@ export function Trains({ s, onClose, onPick }: { s: ClientState; onClose: () => 
       </table>
     </Modal>
   );
+}
+
+/** Per line: boardings, how many changed trains after riding it, and its share of fares and running cost. */
+function LinesTab({ s }: { s: ClientState }) {
+  const [day, setDay] = useState<'today' | 'yesterday'>('today');
+  const info = s.info!, net = s.net!;
+  const y = day === 'yesterday';
+  const free = s.init?.mode !== 'organic';
+  const board = y ? info.lineYesterday : info.lineToday, xfer = y ? info.xferYesterday : info.xferToday;
+  const total = Object.values(board).reduce((a, b) => a + b, 0);
+  const rows = net.lines.map((l) => {
+    const m = net.trains.filter((t) => t.lineId === l.id).map((t) => trainMoney(info, t.id, y));
+    const fares = m.reduce((a, x) => a + x.fares, 0), cost = m.reduce((a, x) => a + x.cost, 0);
+    return { l, trips: board[l.id] ?? 0, xfer: xfer[l.id] ?? 0, fares, cost, profit: fares - cost };
+  }).sort((a, b) => b.trips - a.trips);
+  return <>
+    <div className="row-inputs">
+      <label>Day <select value={day} onChange={(e) => setDay(e.target.value as 'today' | 'yesterday')}>
+        <option value="today">Today so far</option>
+        <option value="yesterday">Yesterday</option>
+      </select></label>
+    </div>
+    <p className="hint">Trips are boardings on the line. Transfers are riders who left the line to change to another train. {!free && 'Fares are shared out per boarding; profit is fares minus running and crew cost, before maintenance.'}</p>
+    <table className="table">
+      <thead><tr><th>Line</th><th>Trips</th><th>Share</th><th>Transfers</th>{!free && <><th>Fares</th><th>Running</th><th>Profit</th></>}</tr></thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.l.id}>
+            <td><i className="dot" style={{ background: r.l.color }} />{r.l.name}</td>
+            <td>{num(r.trips)}</td>
+            <td>{pct(total ? r.trips / total : 0)}</td>
+            <td>{num(r.xfer)} <small>{pct(r.trips ? Math.min(1, r.xfer / r.trips) : 0)}</small></td>
+            {!free && <><td>{money(r.fares)}</td><td>{money(r.cost)}</td><td className={r.profit < 0 ? 'bad' : 'good'}>{money(r.profit, true)}</td></>}
+          </tr>
+        ))}
+        {!rows.length && <tr><td colSpan={7} className="muted">No lines yet</td></tr>}
+      </tbody>
+    </table>
+  </>;
 }
 
 // queues and demand hold fractional riders: show whole numbers, and "<1" rather than a misleading 0

@@ -27,6 +27,7 @@ export interface InfoView {
   access: Float32Array; covered: Uint8Array; changes: { t: number; label: string }[];
   grants: { active: string[]; done: string[] }; grantProgress: GrantMetrics; weekRiders: Record<number, number>;
   /** boardings per line, today so far and all of yesterday */ lineToday: Record<number, number>; lineYesterday: Record<number, number>;
+  /** riders per line who changed to another train after it, today so far and all of yesterday */ xferToday: Record<number, number>; xferYesterday: Record<number, number>;
   /** per train, today so far and all of yesterday */ trainToday: Record<number, TrainDay>; trainYesterday: Record<number, TrainDay>;
   /** per train: [boarded, alighted] at its latest stop */ lastStop: Record<number, [number, number]>;
 }

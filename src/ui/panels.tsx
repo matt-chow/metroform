@@ -266,6 +266,18 @@ function LinePanel({ id, s, tools, free }: P & { id: number }) {
           return <Upgrade key={k} free={free} name={k === 'tier' ? 'Track quality, whole line' : 'Signalling, whole line'} value={value} cost={!segs.length || lvl >= 2 ? null : cost} disabled={locked} reason={locked ? 'Not unlocked yet' : undefined}
             onBuy={() => run({ type: 'batch', label: k === 'tier' ? 'Upgrade line track' : 'Upgrade line signalling', cmds: todo.map((g) => ({ type: 'upgradeSegment', id: g.id, key: k })) })} />;
         })}
+        <h4>Stations</h4>
+        {(['platformLen', 'platforms'] as const).map((k) => {
+          const u = STATION_UPGRADES[k];
+          const sts = [...new Set(line.stops)].map((n) => s.cache!.stationById.get(n)!).filter((st) => st?.kind === 'station');
+          const lvl = Math.min(...sts.map((st) => st.up[k]));
+          // same as track: lift the weakest stations one step at a time
+          const todo = sts.filter((st) => st.up[k] === lvl && lvl < u.max);
+          const cost = todo.reduce((a, st) => a + u.cost[lvl + 1] * (st.level === 'tunnel' ? 1.6 : st.level === 'elevated' ? 1.25 : 1), 0);
+          const value = !sts.length ? '—' : todo.length && todo.length < sts.length ? `${todo.length} of ${sts.length} stations ${u.label(lvl)}` : u.label(lvl);
+          return <Upgrade key={k} free={free} name={`${u.name}, whole line`} value={value} cost={!sts.length || lvl >= u.max ? null : cost}
+            onBuy={() => run({ type: 'batch', label: `Upgrade line ${u.name.toLowerCase()}`, cmds: todo.map((st) => ({ type: 'upgradeStation', id: st.id, key: k })) })} />;
+        })}
         <h4>Timetable</h4>
         <div className="row-inputs">
           <label>Peak every <input type="number" min={0} max={60} value={line.headwayPeak} onChange={(e) => edit({ headwayPeak: Number(e.target.value) })} /> min</label>

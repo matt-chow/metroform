@@ -73,6 +73,7 @@ function publish(force = false) {
         access: sendAccess ? d.access.slice() : new Float32Array(0), covered: sendAccess ? d.covered.slice() : new Uint8Array(0), changes: s.changes,
         grants: s.grants, grantProgress: sim.grantMetrics(), weekRiders: s.weekRiders,
         lineToday: Object.fromEntries(sim.lineBoard), lineYesterday: Object.fromEntries(sim.lineDay),
+        xferToday: Object.fromEntries(sim.lineXfer), xferYesterday: Object.fromEntries(sim.lineXferDay),
         trainToday: Object.fromEntries(sim.trainToday), trainYesterday: Object.fromEntries(sim.trainDay), lastStop: Object.fromEntries(sim.lastStop),
       },
     });
