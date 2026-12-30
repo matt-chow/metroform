@@ -56,7 +56,7 @@ function Chart({ title, series, fmt, height = 120 }: { title: string; series: { 
 export function Analytics({ s, onClose, onRoute }: { s: ClientState; onClose: () => void; onRoute: (a: number, b: number) => void }) {
   const info = s.info;
   const days: DayStats[] = useMemo(() => (info ? [...info.stats, info.today] : []), [info]);
-  const [tab, setTab] = useState<'overview' | 'lines' | 'demand'>('overview');
+  const [tab, setTab] = useState<'overview' | 'lines' | 'stations' | 'demand'>('overview');
   const [at, setAt] = useState(-1);
   if (!info || !s.net || !s.cache) return null;
   const col = (k: keyof DayStats) => days.map((d) => d[k] as number);
@@ -65,9 +65,10 @@ export function Analytics({ s, onClose, onRoute }: { s: ClientState; onClose: ()
   return (
     <Modal title="Analytics" onClose={onClose} wide>
       <div className="tabs" role="tablist">
-        {(['overview', 'lines', 'demand'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{{ overview: 'Overview', lines: 'Lines', demand: 'Trips and demand' }[t]}</button>)}
+        {(['overview', 'lines', 'stations', 'demand'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{{ overview: 'Overview', lines: 'Lines', stations: 'Stations', demand: 'Trips and demand' }[t]}</button>)}
       </div>
       {tab === 'lines' && <LinesTab s={s} />}
+      {tab === 'stations' && <StationsTab s={s} />}
       {tab === 'demand' && <DemandTab s={s} at={at} setAt={setAt} onRoute={onRoute} />}
       {tab === 'overview' && <>
       <div className="kpis">
@@ -219,6 +220,48 @@ function LinesTab({ s }: { s: ClientState }) {
           </tr>
         ))}
         {!rows.length && <tr><td colSpan={7} className="muted">No lines yet</td></tr>}
+      </tbody>
+    </table>
+  </>;
+}
+
+/** Per station: boardings, riders changing trains there, shop income, and who is waiting now. */
+function StationsTab({ s }: { s: ClientState }) {
+  const [day, setDay] = useState<'today' | 'yesterday' | 'all'>('today');
+  const info = s.info!, net = s.net!, cache = s.cache!;
+  const free = s.init?.mode !== 'organic';
+  const zero = { trips: 0, xfer: 0, retail: 0 };
+  const rows = net.stations.filter((st) => st.kind === 'station').map((st) => {
+    const d = (day === 'yesterday' ? info.stationYesterday : info.stationToday)[st.id] ?? zero;
+    // all time = finished days plus today so far
+    const a = day === 'all' ? info.stationTotals[st.id] ?? zero : zero;
+    return { st, lines: (cache.linesAt.get(st.id) ?? []).length, trips: a.trips + d.trips, xfer: a.xfer + d.xfer, retail: a.retail + d.retail, waiting: info.waiting[st.id] ?? 0 };
+  }).sort((a, b) => b.trips - a.trips);
+  const total = rows.reduce((a, r) => a + r.trips, 0);
+  return <>
+    <div className="row-inputs">
+      <label>Day <select value={day} onChange={(e) => setDay(e.target.value as 'today' | 'yesterday' | 'all')}>
+        <option value="today">Today so far</option>
+        <option value="yesterday">Yesterday</option>
+        <option value="all">All time</option>
+      </select></label>
+    </div>
+    <p className="hint">Trips are boardings at the station. Transfers are riders who got off here to change to another train. Waiting is right now.</p>
+    <table className="table">
+      <thead><tr><th>Station</th><th>Lines</th><th>Trips</th><th>Share</th><th>Transfers</th><th>Waiting</th>{!free && <th>Retail</th>}</tr></thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.st.id}>
+            <td>{r.st.name}</td>
+            <td>{r.lines}</td>
+            <td>{num(r.trips)}</td>
+            <td>{pct(total ? r.trips / total : 0)}</td>
+            <td>{num(r.xfer)}</td>
+            <td>{num(r.waiting)}</td>
+            {!free && <td>{r.retail ? money(r.retail) : '—'}</td>}
+          </tr>
+        ))}
+        {!rows.length && <tr><td colSpan={7} className="muted">No stations yet</td></tr>}
       </tbody>
     </table>
   </>;

@@ -3,7 +3,7 @@ import type { Command, CommandResult, NewGameOptions, TrainDay } from '../sim/si
 import type { SaveFile } from '../sim/serialize';
 import type { JourneyLeg } from '../sim/routing';
 import type {
-  ActiveEvent, DayStats, District, LineTotals, GameMode, GrantMetrics, HistoryFrame, Line, Notice, Segment, Settings, Station, TrainState, TrainUpgrades,
+  ActiveEvent, DayStats, District, LineTotals, StationTotals, GameMode, GrantMetrics, HistoryFrame, Line, Notice, Segment, Settings, Station, TrainState, TrainUpgrades,
 } from '../sim/types';
 
 export interface TrainView { id: number; lineId: number; pattern: number; state: TrainState; cars: number; up: TrainUpgrades; load: number; cap: number; odo: number }
@@ -29,6 +29,7 @@ export interface InfoView {
   /** boardings per line, today so far and all of yesterday */ lineToday: Record<number, number>; lineYesterday: Record<number, number>;
   /** riders per line who changed to another train after it, today so far and all of yesterday */ xferToday: Record<number, number>; xferYesterday: Record<number, number>;
   /** per line, every finished day added up */ lineTotals: Record<number, LineTotals>;
+  /** per station: today so far, all of yesterday, every finished day added up */ stationToday: Record<number, StationTotals>; stationYesterday: Record<number, StationTotals>; stationTotals: Record<number, StationTotals>;
   /** per train, today so far and all of yesterday */ trainToday: Record<number, TrainDay>; trainYesterday: Record<number, TrainDay>;
   /** per train: [boarded, alighted] at its latest stop */ lastStop: Record<number, [number, number]>;
 }

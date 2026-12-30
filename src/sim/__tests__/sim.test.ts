@@ -137,6 +137,8 @@ describe('simulation', () => {
     expect(t.trips).toBeGreaterThan(0);
     expect(t.trips).toBeCloseTo(sim.lineDay.get(lineId)!);
     expect(t.cost).toBeGreaterThan(0);
+    const st = Object.values(sim.s.stationTotals!).reduce((a, x) => a + x.trips, 0);
+    expect(st).toBeCloseTo(t.trips);
   });
 
   it('respects train capacity', () => {

@@ -12,7 +12,7 @@ import { buildRoutes, effectiveHeadway, RouteTables } from './routing';
 import { loadOf, stepTrains, trainCap } from './trains';
 import {
   DAY, DayStats, GameMode, Line, MAP_SIZE, Notice, PLATFORM_CARS, Settings, SimState, Station, STOCK, StockId,
-  T, TICK, Train, TrackKind, TrainUpgrades, UNLOCKS, Z, StationUpgrades, REGIONS_PER_SIDE, REGION_SIZE, GRANTS, GrantMetrics, MAX_ACTIVE_GRANTS, riderSubsidy,
+  T, TICK, Train, TrackKind, TrainUpgrades, UNLOCKS, Z, StationUpgrades, StationTotals, REGIONS_PER_SIDE, REGION_SIZE, GRANTS, GrantMetrics, MAX_ACTIVE_GRANTS, riderSubsidy,
 } from './types';
 import { generateCity, idx, lotCells, raiseMegaTower, regionOf } from './worldgen';
 
@@ -75,6 +75,8 @@ export class Sim {
   stationBoard = new Map<number, number>(); // boardings per station today
   lineBoard = new Map<number, number>(); // boardings per line today
   lineDay = new Map<number, number>(); // boardings per line yesterday, replayed by skipDay
+  stationToday = new Map<number, StationTotals>(); // not saved, like lineBoard
+  stationDay = new Map<number, StationTotals>(); // the same for yesterday, replayed by skipDay
   lineXfer = new Map<number, number>(); // riders per line today who left it to change trains
   lineXferDay = new Map<number, number>(); // the same for yesterday
   // per train: riders on and off and running cost, today and yesterday; not saved, like lineBoard
@@ -100,6 +102,7 @@ export class Sim {
     state.grants ??= { active: [], done: [] }; // saves from before grants
     state.weekRiders ??= {};
     state.lineTotals ??= {};
+    state.stationTotals ??= {};
     // older versions let buildings grow over at-grade track; clear them on load
     this.demolishCells([...buildCache(state).blocked]);
     this.rebuild();
@@ -272,6 +275,7 @@ export class Sim {
         s.weekRiders[id] = (s.weekRiders[id] ?? 0) + n * f;
         boardings += n * f;
       }
+      for (const [id, y] of this.stationDay) { const d = this.stationStat(id); d.trips += y.trips * f; d.xfer += y.xfer * f; d.retail += y.retail * f; }
       for (const [id, n] of this.lineXferDay) this.lineXfer.set(id, (this.lineXfer.get(id) ?? 0) + n * f);
       for (const [k, n] of this.odDay) this.odToday.set(k, (this.odToday.get(k) ?? 0) + n * f);
       for (const [id, y] of this.trainDay) { const d = this.trainStat(id); d.on += y.on * f; d.off += y.off * f; d.cost += y.cost * f; }
@@ -425,6 +429,10 @@ export class Sim {
     for (const [tid, td] of this.trainToday) { const id = lineOf.get(tid); if (id !== undefined) tot(id).cost += td.cost; }
     this.lineDay = this.lineBoard;
     this.lineBoard = new Map();
+    const st = (s.stationTotals ??= {});
+    for (const [id, y] of this.stationToday) { const x = (st[id] ??= { trips: 0, xfer: 0, retail: 0 }); x.trips += y.trips; x.xfer += y.xfer; x.retail += y.retail; }
+    this.stationDay = this.stationToday;
+    this.stationToday = new Map();
     this.lineXferDay = this.lineXfer;
     this.lineXfer = new Map();
     this.trainDay = this.trainToday;
@@ -560,7 +568,14 @@ export class Sim {
     ts.off += alighted;
     this.lastStop.set(t.id, [boarded, alighted]);
     const retail = this.cache.stationById.get(stationId)?.up.retail ?? 0;
-    if (retail) this.earnRetail(boarded * RETAIL_SHARE[retail] * RETAIL_SPEND);
+    const sd = this.stationStat(stationId);
+    sd.trips += boarded;
+    sd.xfer += xfer;
+    if (retail) {
+      const amount = boarded * RETAIL_SHARE[retail] * RETAIL_SPEND;
+      this.earnRetail(amount);
+      if (this.s.mode === 'organic') sd.retail += amount;
+    }
     const lf = loadOf(t) / cap;
     this.crowd.set(key, (this.crowd.get(key) ?? lf) * 0.7 + lf * 0.3);
     this.acc.loadSum += lf;
@@ -577,6 +592,12 @@ export class Sim {
       s.money += fare;
       s.today.revenue += fare;
     }
+  }
+
+  stationStat(id: number) {
+    let d = this.stationToday.get(id);
+    if (!d) this.stationToday.set(id, (d = { trips: 0, xfer: 0, retail: 0 }));
+    return d;
   }
 
   private earnRetail(amount: number) {

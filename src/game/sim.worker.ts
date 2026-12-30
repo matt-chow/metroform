@@ -74,6 +74,7 @@ function publish(force = false) {
         grants: s.grants, grantProgress: sim.grantMetrics(), weekRiders: s.weekRiders,
         lineToday: Object.fromEntries(sim.lineBoard), lineYesterday: Object.fromEntries(sim.lineDay),
         xferToday: Object.fromEntries(sim.lineXfer), xferYesterday: Object.fromEntries(sim.lineXferDay), lineTotals: s.lineTotals ?? {},
+        stationToday: Object.fromEntries(sim.stationToday), stationYesterday: Object.fromEntries(sim.stationDay), stationTotals: s.stationTotals ?? {},
         trainToday: Object.fromEntries(sim.trainToday), trainYesterday: Object.fromEntries(sim.trainDay), lastStop: Object.fromEntries(sim.lastStop),
       },
     });
