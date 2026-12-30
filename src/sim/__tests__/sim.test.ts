@@ -129,6 +129,16 @@ describe('simulation', () => {
     }
   });
 
+  it('adds each finished day into all-time line totals', () => {
+    const { sim, lineId } = starter('totals');
+    sim.apply({ type: 'buyTrains', lineId, count: 2 });
+    sim.run(DAY - sim.s.time % DAY + 1);
+    const t = sim.s.lineTotals![lineId];
+    expect(t.trips).toBeGreaterThan(0);
+    expect(t.trips).toBeCloseTo(sim.lineDay.get(lineId)!);
+    expect(t.cost).toBeGreaterThan(0);
+  });
+
   it('respects train capacity', () => {
     const { sim } = starter('cap');
     sim.run(3 * 3600);

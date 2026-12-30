@@ -184,22 +184,25 @@ export function Trains({ s, onClose, onPick }: { s: ClientState; onClose: () => 
 
 /** Per line: boardings, how many changed trains after riding it, and its share of fares and running cost. */
 function LinesTab({ s }: { s: ClientState }) {
-  const [day, setDay] = useState<'today' | 'yesterday'>('today');
+  const [day, setDay] = useState<'today' | 'yesterday' | 'all'>('today');
   const info = s.info!, net = s.net!;
   const y = day === 'yesterday';
   const free = s.init?.mode !== 'organic';
   const board = y ? info.lineYesterday : info.lineToday, xfer = y ? info.xferYesterday : info.xferToday;
-  const total = Object.values(board).reduce((a, b) => a + b, 0);
   const rows = net.lines.map((l) => {
     const m = net.trains.filter((t) => t.lineId === l.id).map((t) => trainMoney(info, t.id, y));
     const fares = m.reduce((a, x) => a + x.fares, 0), cost = m.reduce((a, x) => a + x.cost, 0);
-    return { l, trips: board[l.id] ?? 0, xfer: xfer[l.id] ?? 0, fares, cost, profit: fares - cost };
+    // all time = finished days plus today so far
+    const a = day === 'all' ? info.lineTotals[l.id] ?? { trips: 0, xfer: 0, fares: 0, cost: 0 } : { trips: 0, xfer: 0, fares: 0, cost: 0 };
+    return { l, trips: a.trips + (board[l.id] ?? 0), xfer: a.xfer + (xfer[l.id] ?? 0), fares: a.fares + fares, cost: a.cost + cost, profit: a.fares + fares - a.cost - cost };
   }).sort((a, b) => b.trips - a.trips);
+  const total = rows.reduce((a, r) => a + r.trips, 0);
   return <>
     <div className="row-inputs">
-      <label>Day <select value={day} onChange={(e) => setDay(e.target.value as 'today' | 'yesterday')}>
+      <label>Day <select value={day} onChange={(e) => setDay(e.target.value as 'today' | 'yesterday' | 'all')}>
         <option value="today">Today so far</option>
         <option value="yesterday">Yesterday</option>
+        <option value="all">All time</option>
       </select></label>
     </div>
     <p className="hint">Trips are boardings on the line. Transfers are riders who left the line to change to another train. {!free && 'Fares are shared out per boarding; profit is fares minus running and crew cost, before maintenance.'}</p>

@@ -99,6 +99,7 @@ export class Sim {
     this.rng = new Rng(state.rng);
     state.grants ??= { active: [], done: [] }; // saves from before grants
     state.weekRiders ??= {};
+    state.lineTotals ??= {};
     // older versions let buildings grow over at-grade track; clear them on load
     this.demolishCells([...buildCache(state).blocked]);
     this.rebuild();
@@ -414,6 +415,14 @@ export class Sim {
     if (s.stats.length > 400) s.stats.shift();
     this.acc = { journeySum: 0, waitSum: 0, boardings: 0, loadSum: 0, loadN: 0 };
     this.stationBoard.clear();
+    // fold the day into all-time line totals; fares are split per boarding, like the Trains list
+    const boardings = [...this.lineBoard.values()].reduce((a, b) => a + b, 0);
+    const lineOf = new Map(s.trains.map((t) => [t.id, t.lineId]));
+    const lt = (s.lineTotals ??= {});
+    const tot = (id: number) => (lt[id] ??= { trips: 0, xfer: 0, fares: 0, cost: 0 });
+    for (const [id, n] of this.lineBoard) { const x = tot(id); x.trips += n; x.fares += boardings ? (n * d.revenue) / boardings : 0; }
+    for (const [id, n] of this.lineXfer) tot(id).xfer += n;
+    for (const [tid, td] of this.trainToday) { const id = lineOf.get(tid); if (id !== undefined) tot(id).cost += td.cost; }
     this.lineDay = this.lineBoard;
     this.lineBoard = new Map();
     this.lineXferDay = this.lineXfer;

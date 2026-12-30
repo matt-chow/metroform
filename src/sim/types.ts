@@ -197,6 +197,7 @@ export interface SimState {
   nameCounter: number;
   grants: { active: string[]; done: string[] };
   weekRiders: Record<number, number>; // boardings per line since the last weekly subsidy
+  lineTotals?: Record<number, LineTotals>; // per line, every finished day added up (absent in older saves)
 }
 
 export interface StockSpec {
@@ -287,3 +288,6 @@ export const RIDER_SUBSIDY: { riders: number; reward: number }[] = [
   { riders: 100000, reward: 5e6 },
 ];
 export const riderSubsidy = (riders: number) => RIDER_SUBSIDY.reduce((r, x) => (riders >= x.riders ? x.reward : r), 0);
+
+/** A line's all-time totals: boardings, riders who changed trains after it, fares shared out per boarding, running and crew cost. */
+export interface LineTotals { trips: number; xfer: number; fares: number; cost: number }
