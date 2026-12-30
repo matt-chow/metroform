@@ -155,9 +155,9 @@ export class NetworkLayer {
       const y = LEVEL_Y[seg.kind];
       const sel = style.selectedSegment === seg.id;
       if (seg.kind === 'tunnel') {
-        for (const d of dashes(pl, 0.5, 0.35)) this.add(ribbonGeometry(d, bedW, y, 0), basic('#262c36', { opacity: 0.9 }), 3);
+        for (const d of dashes(pl, 0.5, 0.35)) this.add(ribbonGeometry(d, bedW, y, 0), basic('#262c36', { opacity: 0.45 }), 3);
       } else {
-        this.add(ribbonGeometry(pl.pts, bedW, y - 0.01, 0), basic(seg.kind === 'elevated' ? PAL.trackElevated : PAL.track), 3, seg.kind === 'elevated');
+        this.add(ribbonGeometry(pl.pts, bedW, y - 0.01, 0), basic(seg.kind === 'elevated' ? PAL.trackElevated : PAL.track, { opacity: seg.kind === 'elevated' ? 1 : 0.45 }), 3, seg.kind === 'elevated');
         if (seg.kind === 'surface') for (const piece of piecesWhere(pl, isWater)) this.add(ribbonGeometry(piece, bedW + 0.16, y - 0.005, 0), basic('#56606f'), 4);
         if (seg.kind === 'elevated') for (let s = 0.8; s < pl.length - 0.5; s += 1.6) pillarPts.push(sampleAt(pl, s));
       }
